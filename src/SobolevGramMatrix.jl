@@ -69,6 +69,10 @@ Thus, w and X must have leading dimensions 2n-1.
 function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int; classical=false, diag=false, auto=true)
     N = 2*n - 1
     #this keyword stuff works
+    if classical || diag 
+        auto = false 
+    end 
+
     if auto 
         #automatically determine keyword values
         if isa(fgS.μ, Diagonal) 
@@ -115,6 +119,10 @@ end
 function SobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int; classical=false, diag=false, auto=true) where {T, ST <: Space}
     N = 2*n - 1
     #this keyword stuff works
+    if classical || diag 
+        auto = false 
+    end 
+
     if auto 
         #automatically determine keyword values
         if isa(moments, Diagonal) 
@@ -148,17 +156,15 @@ end
 function SobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int; classical=false, diag=false, auto=true) where {T, ST <: Space}
     N = 2*n - 1
     #this keyword stuff works
+
+    if classical || diag 
+        auto = false 
+    end 
+
     if auto 
         #automatically determine keyword values
+        classical = false
         diag = false
-
-        if isclassical(S) 
-            classical = true 
-            diag = true
-        else 
-            classical = false 
-            diag = false
-        end
     end
 
     #@assert !classical
@@ -272,7 +278,7 @@ function SobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, ::Val{true
                 #     Wpq2 = SobolevGramMatrix(moments[t + 1, u + 1], moments[u + 1, t + 1], XP, XQ)
                 #     #display(Wpq - Wpq2)
                 # end 
-                Wpq = SobolevGramMatrix(moments[t + 1, u + 1], moments[u + 1, t + 1], XP, XQ)
+                Wpq = SobolevGramMatrix(moments[t + 1, u + 1][1:N], moments[u + 1, t + 1][1:N], XP, XQ)
                 #display(Wpq)
             end
             #the spaces P^{(i)} and D^iP^{(0)} are not the same 
@@ -316,14 +322,55 @@ function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, ::Val{true
     return W
 end
 #can use a matrix of moments here because the inner product is diagonal
-function SobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int, ::Val{true}, ::Val{true}) where {T, ST <: Space}
+function SobolevGramMatrix(moments::Diagonal{Vector{T}, Vector{Vector{T}}}, S::ST, n::Int, ::Val{true}, ::Val{true}) where {T, ST <: Space}
     return SobolevGramMatrix(moments, S, n, true)
 end
 #===============================================================# 
+
+function SobolevLaguerreGramMatrix(columns::Diagonal{Matrix{T}, Vector{Matrix{T}}}, n::Int, ::Val{true}, ::Val{true}) where {T, ST <: Space} 
+
+end
+
+function SobolevLaguerreGramMatrix(w::Matrix{T}, X::XT) where {T, XT <: AbstractMatrix{T}} 
+    #w is the last two columns of the Gram matrix 
+    @assert Base.size(X, 1) == Base.size(X, 2) == Base.size(w, 1) 
+    @assert Base.size(w, 2) == 2
+    n = Base.size(X, 1) 
+    W = zeros(T, n, n) 
+    W[:, n-1:n] = w 
+    #X^⊤W - WX = 0 
+    #X[i - 1, i]W[i - 1, j] + X[i, i]W[i, j] + X[i + 1, i]W[i + 1, j] = W[i, j - 1]X[j - 1, j] + W[i, j]X[j, j] + W[i, j + 1]X[j + 1, j] 
+    #want to find W[i, j - 1] in terms of the other terms 
+    #we have W[i, j - 1]X[j - 1, j] = X[i - 1, i]W[i - 1, j] + X[i, i]W[i, j] + X[i + 1, i]W[i + 1, j] - W[i, j]X[j, j] - W[i, j + 1]X[j + 1, j]
+    for j in n-1:-1:2
+        W[1, j - 1] = (X[1, 1]W[1, j] + X[2, 1]W[2, j] - W[1, j]X[j, j] - W[1, j + 1]X[j + 1, j])/X[j - 1, j]
+        for i in 2:j-1 
+            W[i, j - 1] = (X[i - 1, i]W[i - 1, j] + X[i, i]W[i, j] + X[i + 1, i]W[i + 1, j] - W[i, j]X[j, j] - W[i, j + 1]X[j + 1, j])/X[j - 1, j]
+        end 
+    end
+
+    W = W + W' 
+
+    for i in 1:n 
+        W[i, i] = W[i, i]/2 
+    end
+
+    return W
+end
+
+function SobolevLaguerreGramMatrix(wp::Matrix{T}, wq::Matrix{T}, XP::XPT, XQ::XQT) where {T, XPT <: AbstractMatrix{T}, XQT <: AbstractMatrix{T}} 
+
+end
+
+#===============================================================#
 #now we want to do the same for the banded transform
 
 function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::Int; classical=false, diag=false, auto=true)
     N = 2*n - 1
+
+    if classical || diag 
+        auto = false 
+    end 
 
     if auto 
         #automatically determine keyword values
@@ -370,6 +417,10 @@ end
 function BandedSobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, b::Int; classical=false, diag=false, auto=true) where {T, ST <: Space}
     N = 2*n - 1
     #this keyword stuff works
+    if classical || diag 
+        auto = false 
+    end 
+
     if auto 
         #automatically determine keyword values
         if isa(moments, Diagonal) 
@@ -403,6 +454,10 @@ end
 function BandedSobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int, b::Int; classical=false, diag=false, auto=true) where {T, ST <: Space}
     N = 2*n - 1
     #this keyword stuff works
+    if classical || diag 
+        auto = false 
+    end 
+
     if auto 
         #automatically determine keyword values
         diag = false
@@ -608,7 +663,7 @@ function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::I
     return W
 end
 #can use a matrix of moments here because the inner product is diagonal
-function BandedSobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int, b::Int, ::Val{true}, ::Val{true}) where {T, ST <: Space}
+function BandedSobolevGramMatrix(moments::Diagonal{Vector{T}}, S::ST, n::Int, b::Int, ::Val{true}, ::Val{true}) where {T, ST <: Space}
     @time W = BandedSobolevGramMatrix(moments, S, n, b, true)
     return W
 end
@@ -2217,8 +2272,8 @@ end
 
 function bandedsobolevtransform(T::Type, fgS::fgST, n::Int, b::Int; classical=false, diag=false, auto=true) where fgST <: SobolevInnerProduct 
     println("start")
-    W = BandedSobolevGramMatrix(T, fgS, n, b; classical, diag, auto)
-    display(W.W)
+    @time W = BandedSobolevGramMatrix(T, fgS, n, b; classical, diag, auto)
+    #display(W.W)
     #display(eigen(W.W))
     #display(eigen(Symmetric(W.W)))
     #display(eigen(W))

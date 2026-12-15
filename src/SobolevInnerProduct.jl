@@ -1,5 +1,5 @@
 #figuring out how we want to present this
-using LinearAlgebra, ApproxFun, ClassicalOrthogonalPolynomials
+using LinearAlgebra, ApproxFun
 
 function threshold!(A::AbstractArray, ϵ)
     for i in eachindex(A)
@@ -136,7 +136,7 @@ function SobolevLegendreInnerProduct(λ::Vector{T}) where T
 end
 
 function TestSobolevInnerProduct()
-    S = ApproxFun.Legendre() 
+    S = ApproxFun.Chebyshev() 
     μ = Vector{Fun}(undef, 3)  
     μ[1] = Fun(x->5 + 2*sin(x) + 3*cos(x)^2, S)
     μ[2] = Fun(x->((1 + 2x^6)*(1 + x^2)), S) 
@@ -152,7 +152,7 @@ function TestSobolevInnerProduct(S::Space)
 
     μ[1] = Fun(x->5 + 2*sin(x) + 3*cos(x)^2, S)
     μ[2] = Fun(x->((1 + 2x^6)*(1 + x^2)), S) 
-    μ[3] = Fun(x->exp(x)*log(x + 3), S)
+    μ[3] = Fun(x->sqrt(2 + x^3), S)
 
     return DiagonalSobolevInnerProduct(μ, S)
 end 

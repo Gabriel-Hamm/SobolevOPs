@@ -3,6 +3,13 @@
 #low-rank update plots can happen tomorrow
 using LinearAlgebra, BandedMatrices, Plots, PyPlot 
 
+function sobolevgrammatrixerror(T::Type, fgS::SobolevInnerProduct, n::Int; classical=false, diag=false, auto=true)
+    @time W = SobolevGramMatrix(T, fgS, n; classical, diag, auto)
+    WD = DenseGramMatrix(T, fgS, n)
+
+    return norm(W.W - WD)/norm(WD)
+end
+
 function sobolevgrammatrixerror(moments::Matrix{Vector{T}}, S::ST, n::Int; classical=false, diag=false, auto=true) where {T, ST <: Space}
     @time W = SobolevGramMatrix(moments, S, n; classical, diag, auto)
     
@@ -228,6 +235,14 @@ sgn22 = [20, 40, 60, 80, 100, 120, 140]
 sgn2t = [0.000188, 0.000374, 0.000579, 0.000835, 0.001462, 0.001742, 0.003024, 0.004398, 0.005855, 0.007658, 0.013738, 0.021842, 0.030258, 0.039481, 0.048871, 0.058374] 
 sgn2mem = [225.153*2^10, 842.957*2^10, 1.816*2^20, 3.129*2^20, 4.974*2^20, 6.996*2^20, 9.484*2^20, 12.448*2^20, 15.597*2^20, 19.161*2^20, 29.863*2^20, 43.287*2^20, 58.673*2^20, 76.390*2^20, 96.992*2^20, 119.442*2^20]
 sgn2err = [3.909466058711415e-15, 4.955396253398361e-15, 1.3689989215251979e-14, 1.2341072330860256e-14, 2.966970334134608e-14, 3.57936181983396e-14, 4.319520531376115e-14]
+#for nondiagonal inner product 
+sgn3 = [20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 250, 300, 350, 400, 450, 500]
+sgn32 = [20, 40, 60, 80, 100, 120]
+#redo this - too much gc time from the interface
+#sgn3t = [0.000504, 0.000757, 0.001320, 0.002024, 0.003140, 0.005455, 0.007925, 0.011542, 0.018314, 0.020995, 0.028447, 0.049434, 0.065443, 0.089011, ]
+sgn3t = [0.000364, 0.000757, 0.001299, 0.002080, 0.003346, 0.006234, 0.009368, 0.010665, 0.013632, 0.018888, 0.030794, 0.043838, 0.060699, 0.093431, 0.115334, 0.128950]
+sgn3mem = [506.005*2^10, 1.784*2^20, 3.885*2^20, 6.674*2^20, 10.536*2^20, 14.825*2^20, 20.067*2^20, 26.279*2^20, 32.935*2^20, 40.449*2^20, 62.957*2^20, 91.063*2^20, 123.406*2^20, 160.645*2^20, 203.782*2^20, 250.939*2^20]
+sgn3err = [4.180506650517539e-15, 5.494858331699281e-15, 1.244091011984885e-14, 1.1071603978589572e-14, 2.765197871085408e-14, 3.972098904753611e-14]
 trendsg = sgn1 -> sgn1^2
 trendsgn1err = sgn1 -> sgn1^6
 trendsgn2err = sgn2 -> sgn2^2
@@ -268,6 +283,39 @@ PyPlot.ylabel("Relative Error")
 PyPlot.legend(["Higher-order recurrence","Five-term recurrence", "\$\\mathcal{O}(n^6)\$", "\$\\mathcal{O}(n^2)\$"])
 PyPlot.grid(true)
 PyPlot.savefig("sobolevgrammatrixerror.png", bbox_inches="tight")
+
+PyPlot.figure(1)
+PyPlot.clf()
+#PyPlot.marker("o")
+PyPlot.loglog(sgn3, sgn3t, marker=".", color="k", linestyle=" ")
+PyPlot.loglog(sgn3, trendsg.(sgn3).*(sgn3t[end]/trendsg(sgn3[end])), "k")
+PyPlot.xlabel("\$n\$")
+PyPlot.ylabel("Execution Time (sec)")
+PyPlot.legend(["Five-term recurrence", "\$\\mathcal{O}(n^2)\$"])
+PyPlot.grid(true)
+PyPlot.savefig("nondiagonalsobolevgrammatrixtime.png", bbox_inches="tight")
+
+PyPlot.figure(1)
+PyPlot.clf()
+#PyPlot.marker("o")
+PyPlot.loglog(sgn3, sgn3mem, marker=".", color="k", linestyle=" ")
+PyPlot.loglog(sgn3, trendsg.(sgn3).*(sgn3mem[end]/trendsg(sgn3[end])), "k")
+PyPlot.xlabel("\$n\$")
+PyPlot.ylabel("Memory Usage (bytes)")
+PyPlot.legend(["Five-term recurrence", "\$\\mathcal{O}(n^2)\$"])
+PyPlot.grid(true)
+PyPlot.savefig("nondiagonalsobolevgrammatrixmem.png", bbox_inches="tight")
+
+PyPlot.figure(1)
+PyPlot.clf()
+#PyPlot.marker("o")
+PyPlot.loglog(sgn32, sgn3err, marker=".", color="k", linestyle=" ")
+PyPlot.loglog(sgn32, trendsg.(sgn32).*(sgn3err[end]/trendsgn2err(sgn32[end])), "k")
+PyPlot.xlabel("\$n\$")
+PyPlot.ylabel("Relative Error")
+PyPlot.legend(["Five-term recurrence", "\$\\mathcal{O}(n^2)\$"])
+PyPlot.grid(true)
+PyPlot.savefig("nondiagonalsobolevgrammatrixerror.png", bbox_inches="tight")
 
 #general Sobolev transform time, memory, error plots 
 #diagonal recurrence and TestSobolevInnerProduct(Legendre()) are used here
@@ -673,8 +721,10 @@ PyPlot.savefig("denselowrankupdatemem.png", bbox_inches="tight")
 
 #banded 
 blrn = [50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000]
-blrt = [0.000259, 0.000593, 0.000616, 0.000766, 0.001113, 0.001502, 0.001662, 0.001755, 0.001898, 0.002066, 0.002383, 0.002725, 0.002736, 0.003011, 0.003161, 0.003747, 0.003597, 0.003949, 0.004055, 0.004554]
-blrmem = [385.595*2^10, 905.839*2^10, 1.426*2^20, 2.005*2^20, 2.618*2^20, 3.266*2^20, 3.957*2^20, 4.693*2^20, 5.466*2^20, 6.275*2^20, 7.119*2^20, 7.996*2^20, 8.910*2^20, 9.876*2^20, 10.878*2^20, 11.916*2^20, 12.992*2^20, 14.100*2^20, 15.243*2^20, 16.430*2^20]
+#blrt = [0.000259, 0.000593, 0.000616, 0.000766, 0.001113, 0.001502, 0.001662, 0.001755, 0.001898, 0.002066, 0.002383, 0.002725, 0.002736, 0.003011, 0.003161, 0.003747, 0.003597, 0.003949, 0.004055, 0.004554]
+blrt = [0.000625, 0.000772, 0.001050, 0.001115, 0.001255, 0.001416, 0.001547, 0.001882, 0.001905, 0.002158, 0.002311, 0.002635, 0.003263, 0.002824, 0.002906, 0.003023, 0.003128, 0.003555, 0.003460, 0.004056]
+#blrmem = [385.595*2^10, 905.839*2^10, 1.426*2^20, 2.005*2^20, 2.618*2^20, 3.266*2^20, 3.957*2^20, 4.693*2^20, 5.466*2^20, 6.275*2^20, 7.119*2^20, 7.996*2^20, 8.910*2^20, 9.876*2^20, 10.878*2^20, 11.916*2^20, 12.992*2^20, 14.100*2^20, 15.243*2^20, 16.430*2^20]
+blrmem = [362.494*2^10, 821.816*2^10, 1.246*2^20, 1.689*2^20, 2.129*2^20, 2.565*2^20, 3.006*2^20, 3.453*2^20, 3.900*2^20, 4.343*2^20, 4.785*2^20, 5.221*2^20, 5.655*2^20, 6.104*2^20, 6.551*2^20, 6.995*2^20, 7.440*2^20, 7.878*2^20, 8.313*2^20, 8.754*2^20]
 blrerr2 = [2.6676361477388586e-13, 2.2536343163351393e-12, 1.485891924222504e-11, 2.767220822024866e-11, 4.9144082239457487e-11, 7.96716245459242e-11, 1.1816998328085213e-10, 1.7141432005839594e-10, 2.4712645944042855e-10, 3.448444673116017e-10, 4.3264248096862705e-10, 5.00335400687661e-10, 6.21859881575199e-10, 7.520558933558054e-10, 8.843037341146594e-10, 1.0475758468341072e-9, 1.3149866966694185e-9, 1.5821187595193077e-9, 1.6936794102202159e-9, 2.0057880255306448e-9]
 blrerrinf = [1.758746683932121e-13, 1.3200492767459277e-12,  6.37320396834996e-12, 1.5183564738346774e-11, 1.825491456741569e-11, 2.659957204705469e-11, 3.780001137468707e-11, 5.677471581218384e-11, 6.971309043657294e-11, 1.0805917237986098e-10, 1.200422509922772e-10, 1.2469569267816843e-10, 2.085357639899405e-10, 2.312777795523833e-10, 2.5651035674011846e-10, 2.654771995043e-10, 4.689491206202042e-10, 4.4749784170842094e-10, 4.282916817708735e-10, 5.05792661322635e-10]
 
@@ -728,7 +778,8 @@ hlrmem = [19.106*2^20, 54.570*2^20, 149.634*2^20, 391.259*2^20, 978.653*2^20, 2.
 hlrerr2 = [4.874528046949264e-13, 1.3795805837290865e-12, 3.2015029976849716e-12, 6.26839117289402e-12, 1.48029550029603e-11, 3.148064479435275e-11]
 hlrerrinf = [1.9374023450991713e-13, 5.112735398145106e-13, 7.181380108532032e-13, 1.4968953476080553e-12, 2.01931713166984e-12, 3.069174232346699e-12]
 
-trendhlr = lrn -> lrn*log2(lrn)^4
+trendhlr = lrn -> lrn*log2(lrn)^4 
+trendhlr3 = lrn -> lrn*log2(lrn)^3
 trendhlrerr = lrn -> lrn*log2(lrn)^2
 
 PyPlot.figure(1)
@@ -746,7 +797,7 @@ PyPlot.figure(1)
 PyPlot.clf()
 #PyPlot.marker("o")
 PyPlot.loglog(hlrn, hlrmem, marker=".", color="k", linestyle=" ")
-PyPlot.loglog(hlrn, trendhlr.(hlrn).*(hlrmem[end]/trendhlr(hlrn[end])), "k")
+PyPlot.loglog(hlrn, trendhlr3.(hlrn).*(hlrmem[end]/trendhlr3(hlrn[end])), "k")
 PyPlot.xlabel("\$n\$")
 PyPlot.ylabel("Memory Usage (bytes)")
 PyPlot.legend(["Sobolev-Chebyshev low-rank update", "\$\\mathcal{O}(n\\log^4{n})\$"])

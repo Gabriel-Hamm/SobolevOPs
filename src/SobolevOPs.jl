@@ -27,7 +27,7 @@ module SobolevOPs
     export gautschi, modifiedchebyshevalgorithm
     #structured exports  
     #sobolevchebyshev exports 
-    export hsobolevchebyshev, qsobolevchebyshev, densew, fastdensew, chebyshevmoments1, meanrank
+    export hsobolevchebyshev, qsobolevchebyshev, densew, fastdensew, chebyshevmoments1, meanrank, plothmat
     #sobolevhierarchicalapprox 
     export HierarchicalMatrix, SobolevHierarchicalMatrix, hierarchicalapprox, sobolevhierarchicalapprox
     #sobolevlowrankupdate exports 

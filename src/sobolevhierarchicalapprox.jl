@@ -82,10 +82,7 @@ end
 function sobolevhierarchicalapprox(T::Type, fgS::SobolevInnerProduct, n::Int) 
     W = SobolevGramMatrix(T, fgS, n)
     s = totalorder(fgS)
-    #display(W)
     HW = SobolevHierarchicalMatrix(W.W, s; min_block=STATICBLOCKSIZE(T))
-
-    #display((Matrix(HW.A) - W)./W)
 
     HR = sobolevhierarchicalcholesky(HW)
 
@@ -97,11 +94,7 @@ function hierarchicalapprox(T::Type, fgS::SobolevInnerProduct, n::Int)
     HW = HierarchicalMatrix(W.W; min_block=STATICBLOCKSIZE(T))
     HR = HierarchicalMatrices.hierarchicalcholesky(HW)
 
-    #display((Matrix(HW) - W)./W)
-
     R = cholesky(W.W).U 
-
-    #display((Matrix(HR) - R)./R)
 
     return HW, HR, W, R
 end
@@ -115,25 +108,11 @@ function main(w::Matrix{T}) where T
 
     p = j->Fun(S, [zeros(j); 1.0])
 
-    #println("Start")
-
     @time X = Multiplication(Fun(x->x), S)[1:N, 1:N]
-    #println("Checkpoint -1")
-    #WD = threshold!([sum(p(j)*w0*p(k)) + sum(p(j)'*w1*p(k)') for j in 0:n-1, k in 0:n-1], 1000eps())
-
-    #println("Checkpoint 1")
 
     @time W = SobolevGramMatrix(w, X)
 
-    #println("Checkpoint 2")
-
-    #display(W)
     @time HW = SobolevHierarchicalMatrix(W.W; min_block=STATICBLOCKSIZE(T))
-
-    #display(Matrix(HW) - W.W)
-    #display(norm(Matrix(HW) - W.W)/norm(W.W))
-    #println("Rank:")
-    #println(meanrank(HW))
 
     return HW
 end
