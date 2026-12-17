@@ -59,17 +59,11 @@ end
 SobolevInnerProduct(μ::μT, S::ST) where {T <: SobolevInnerProductTerm, μT <: AbstractMatrix{T}, ST <: Space} = SobolevInnerProduct{T, μT, ST}(μ, S)
 
 function isclassical(fgS::SobolevInnerProduct) 
-    S = fgS.S 
-
-    println(typeof(S))
-
-    TT = typeof(S)
-
-    return (TT <: ApproxFun.Jacobi) || (TT <: ApproxFun.Ultraspherical) || (TT <: ApproxFun.Laguerre) || (TT <: ApproxFun.Hermite)
+    return isclassical(fgS.S)
 end
 
 function isclassical(S::ST) where ST <: Space 
-    return (ST <: ApproxFun.Jacobi) || (ST <: ApproxFun.Ultraspherical) || (ST <: ApproxFun.Laguerre) || (ST <: ApproxFun.Hermite)
+    return (ST <: ApproxFun.Jacobi) || (ST <: ApproxFun.Ultraspherical) || (ST <: ApproxFun.Laguerre) || (ST <: ApproxFun.Hermite) || (ST <: ApproxFun.Chebyshev) || (ST <: ApproxFun.Legendre)
 end
 #not quite ready yet - how do we do this, exactly?
 # struct SobolevInnerProduct{T, μT<:AbstractMatrix{Vector{T}}} 
@@ -96,11 +90,9 @@ end
 SobolevMoments(μ::μT, S::ST) where {T, μT <: AbstractMatrix{Vector{T}}, ST <: Space} = SobolevMoments{T, μT, ST}(μ, S)
 
 function SobolevInnerProduct(μ::Matrix{T}, S::Space) where T <: Fun
-    display(typeof(μ))
     terms = Matrix{SobolevInnerProductTerm}(undef, Base.size(μ, 1), Base.size(μ, 2))
     for t in 1:Base.size(μ, 1)
         for u in 1:Base.size(μ, 2)
-
             if Base.isassigned(μ, t, u) && Base.isstored(μ, t, u) 
                 terms[t, u] = SobolevInnerProductTerm(μ[t, u])
             end 
@@ -233,18 +225,12 @@ function AlgebraicFactorsInnerProduct(T::Type)
 
     diffeq2 = DifferentialEquation(a, b, S) 
     term2 = SobolevInnerProductTerm(w, true, diffeq2) 
-    display(typeof(term2))
 
     return DiagonalSobolevInnerProduct([term1, term2], ApproxFun.Chebyshev()) 
 end
 
 function AlgebraicFactorsInnerProduct(T::Type, S::ST) where ST <: Space
     μ = Vector{Vector{T}}(undef, 3) 
-
-    #display(domainspace(S))
-    #display(typeof(Interval(-1, -0.5)))
-    #display(S(Interval(-1, -0.5)))
-
 
     a = Fun(x -> (2 - x), S)
     b = Fun(x -> 2*x*(2 - x)+ (1/2)*(1 - x^2), S)
@@ -348,7 +334,6 @@ function totalorder(fgS::SobolevInnerProduct)
 end
 
 function totalorder(M::MT) where MT<:AbstractMatrix
-    #println("AbstractMatrix total order")
     s = 0
     for i in 1:Base.size(M, 1) 
         for j in 1:Base.size(M, 2) 
@@ -357,16 +342,12 @@ function totalorder(M::MT) where MT<:AbstractMatrix
             end 
         end 
     end
-    #println("check")
-    #println(s)
 
     return s
 end
 
 function computebandwidth(fgS::SobolevInnerProduct)
     S = fgS.S 
-
-    display(S)
     #classical cases
     if S <: Jacobi 
         σ = Fun(x->1-x^2, S) 
@@ -418,7 +399,6 @@ end
 function computemoments(T::Type, fgS::SobolevInnerProduct, n::Int)
     μ = fgS.μ 
     s = totalorder(fgS)
-    #println(s)
 
     moments = Matrix{Vector{T}}(undef, s, s)
 
@@ -452,7 +432,6 @@ function computemoments2(T::Type, fgS::SobolevInnerProduct, n::Int)
     μ = fgS.μ 
     s = totalorder(fgS)
     S = fgS.S
-    #println(s)
 
     moments = Matrix{Vector{T}}(undef, s, s)
 
@@ -460,8 +439,12 @@ function computemoments2(T::Type, fgS::SobolevInnerProduct, n::Int)
         moments = Vector{Vector{T}}(undef, div(s, 2) + 1)
         #moments = zeros(T, 2*n - 1, div(s, 2) + 1)
         for i in 0:div(s, 2) 
-            Di = Derivative(S, i)
-            Si = rangespace(Di)
+            if i == 0
+                Si = S 
+            else
+                Di = Derivative(S, i)
+                Si = rangespace(Di)
+            end
             q = j->Fun(Si, [zeros(j); 1.0])
             if μ[i + 1, i + 1].fastmoments 
                 moments[i + 1] = chebyshevmoments1(T, 2n - 1, μ[i + 1, i + 1].μ, μ[i + 1, i + 1].diffeq.a, μ[i + 1, i + 1].diffeq.b)
@@ -510,7 +493,6 @@ function bandedcomputemoments2(T::Type, fgS::SobolevInnerProduct, n::Int, b::Int
     μ = fgS.μ 
     s = totalorder(fgS)
     S = fgS.S
-    #println(s)
 
     moments = Matrix{Vector{T}}(undef, s, s)
 
@@ -591,44 +573,36 @@ function gramsubmatrix(fgS::SobolevInnerProduct, loi::Int, hii::Int, loj::Int, h
     S = fgS.S 
     s = totalorder(fgS)
 
-    #expansions = Diagonal(ones(T, hi + 1))
-
-    #p = j->Fun(S, [zeros(j); 1.0])
-    #Dt = ApproxFun.Derivative(S, t)
-    #Dn = D[1:hi, 1:hi]
-
     M = zeros(Float64, hii - loi + 1, hij - loj + 1)
 
     for t in 0:s 
         for u in 0:s-t 
-            #q = p 
-            #r = p
-            
-
-            # for a in loi:hii 
-            #     q(a) = D1*p(a)
-            # end 
-
-            # for b in loi:hii 
-            #     r(b) = D2*p(b)
-            # end
-
-            #q = Fun(S, D1*coefficients(p)) 
-            #r = Fun(S, D2*coefficients(p))
-            
             if Base.isassigned(μ, t + 1, u + 1) && Base.isstored(μ, t + 1, u + 1)
                 Dt = ApproxFun.Derivative(S, t)
-                St = rangespace(Dt)
-                Ct = Conversion(S, St)
-                Ctn = Ct[1:hi+1, 1:hi+1]
-                Dtn = Dt[1:hi+1, 1:hi+1]
+                if t == 0 
+                    St = S 
+                    Ctn = I[1:hi+1, 1:hi+1]
+                    Dtn = I[1:hi+1, 1:hi+1]
+                else
+                    St = rangespace(Dt)
+                    Ct = Conversion(S, St)
+                    Ctn = Ct[1:hi+1, 1:hi+1]
+                    Dtn = Dt[1:hi+1, 1:hi+1]
+                end
+                
                 Etn = inv(Ctn)*Dtn 
                
                 Du = ApproxFun.Derivative(S, u)
-                Su = rangespace(Du)
-                Cu = Conversion(S, Su)
-                Cun = Cu[1:hi+1, 1:hi+1]
-                Dun = Du[1:hi+1, 1:hi+1]
+                if u == 0 
+                    Su = S 
+                    Cun = I[1:hi+1, 1:hi+1]
+                    Dun = I[1:hi+1, 1:hi+1]
+                else
+                    Su = rangespace(Du)
+                    Cu = Conversion(S, Su)
+                    Cun = Cu[1:hi+1, 1:hi+1]
+                    Dun = Du[1:hi+1, 1:hi+1]
+                end
                 Eun = inv(Cun)*Dun
 
                 for i in loi:hii 
@@ -641,7 +615,6 @@ function gramsubmatrix(fgS::SobolevInnerProduct, loi::Int, hii::Int, loj::Int, h
                         #M = M + threshold!([sum(q(a)*μ[t, u]*r(b)) for a in loi:hii, b in loj:hij], 100eps())
                     end 
                 end
-                #display(M)
             end
         end 
     end
@@ -692,10 +665,18 @@ function bandedgramsubmatrix(fgS::fgST, loi::Int, hii::Int, loj::Int, hij::Int, 
             
             if Base.isassigned(μ, t + 1, u + 1) && Base.isstored(μ, t + 1, u + 1)
                 Dt = ApproxFun.Derivative(S, t)
-                St = rangespace(Dt)
-                Ct = Conversion(S, St)
-                Ctn = Ct[1:hi+1, 1:hi+1]
-                Dtn = Dt[1:hi+1, 1:hi+1]
+                if t == 0 
+                    St = S 
+                    Ct = Conversion(S, St)
+                    Ctn = I[1:hi+1, 1:hi+1] 
+                    Dtn = I[1:hi+1, 1:hi+1] 
+                else 
+                    St = rangespace(Dt)
+                    Ct = Conversion(S, St)
+                    Ctn = Ct[1:hi+1, 1:hi+1]
+                    Dtn = Dt[1:hi+1, 1:hi+1]
+                end
+                
                 Etn = inv(Ctn)*Dtn 
                 # for i in 1:t 
                 #     q = q'
@@ -704,10 +685,17 @@ function bandedgramsubmatrix(fgS::fgST, loi::Int, hii::Int, loj::Int, hij::Int, 
                 #     r = r' 
                 # end
                 Du = ApproxFun.Derivative(S, u)
-                Su = rangespace(Du)
-                Cu = Conversion(S, Su)
-                Cun = Cu[1:hi+1, 1:hi+1]
-                Dun = Du[1:hi+1, 1:hi+1]
+                if u == 0 
+                    Su = S 
+                    Cu = Conversion(S, Su)
+                    Cun = I[1:hi+1, 1:hi+1] 
+                    Dun = I[1:hi+1, 1:hi+1] 
+                else 
+                    Su = rangespace(Du)
+                    Cu = Conversion(S, Su)
+                    Cun = Cu[1:hi+1, 1:hi+1]
+                    Dun = Du[1:hi+1, 1:hi+1]
+                end
                 Eun = inv(Cun)*Dun
 
                 for i in loi:hii 
@@ -720,7 +708,6 @@ function bandedgramsubmatrix(fgS::fgST, loi::Int, hii::Int, loj::Int, hij::Int, 
                         #M = M + threshold!([sum(q(a)*μ[t, u]*r(b)) for a in loi:hii, b in loj:hij], 100eps())
                     end 
                 end
-                #display(M)
             end
         end 
     end

@@ -1472,92 +1472,6 @@ function hsobolevchebyshev(moments::mT, n::Int) where {T, mT<:AbstractMatrix{Vec
     return W, R
 end
 
-function hsobolevchebyshev(moments::SobolevMoments) 
-    μ = moments.μ
-
-    @assert Base.size(μ, 1) == Base.size(μ, 2)
-
-    n = div(length(μ[1, 1]) + 1, 2)
-    
-    return hsobolevchebyshev(moments.μ, n)
-end
-
-function hsobolevchebyshev(μ::Matrix{Vector{T}}, s::Int, n::Int) where T
-    #println("START OF PROGRAM")
-
-    #display(μ)
-
-    DTT = Upper_Quasiseparable_DTT(T, n)
-    DTTp = DTT
-    #DTTs = compute_dtt_powers(B, s, n)
-    hDTTp = Hierarchical_DTT(DTT; min_block = STATICBLOCKSIZE(T))
-    
-
-
-    # DTTd = build_DTT(T, n)
-    # #(B.G2)*(B.H2)' - C
-    # dDTTs = Vector{Matrix{T}}(undef, s + 1)
-    # dDTTs[1] = UniformScaling(one(T))[1:n, 1:n]
-    # for i in 1:s
-    #     dDTTs[i + 1] = dDTTs[i]*DTTd
-    # end
-
-    #hDTTp = Hierarchical_DTT(DTTp; min_block = STATICBLOCKSIZE(T))
-
-    #hDTTs = Vector{HierarchicalMatrix{T}}(undef, s + 1)
-    #hDTTTs = Vector{HierarchicalMatrix{T}}(undef, s + 1)
-    #Ms = Vector{HierarchicalMatrix{T}}(undef, s + 1)
-    #Ms[1] = HW[1]
-    # display("First check:")
-    # display(hadd(Ms[1], hierarchicaladjoint(Ms[1])) - 2*Ms[1])
-    # display(Ms[1])
-    # display(Ms[1] - hierarchicaladjoint(Ms[1]))
-    W = HierarchicalMatrix(ChebyshevGramMatrix(μ[1, 1]))
-    #display(W)
-    for i in 1:s
-        WP = HierarchicalMatrix(ChebyshevGramMatrix(μ[i + 1, i + 1]))
-        W = hadd(W, correct_leading_rows_cols!(construct_mass_matrix(WP, hDTTp, hDTTp), i, i))
-        #W = hadd(W, construct_mass_matrix(WP, hDTTp, hDTTp))
-        DTTp = dtt_powers_mult(DTTp, DTT, n)
-        hDTTp = Hierarchical_DTT(DTTp; min_block = STATICBLOCKSIZE(T))
-        #display(hDTTp)
-        #println(i)
-        #display(W)
-        
-        #hDTTs[i] = Hierarchical_DTT(DTTs[i]; min_block = STATICBLOCKSIZE(T))
-       
-        #Ms[i + 1] = construct_mass_matrix(HW[i + 1], hDTTs[i], hDTTs[i])
-       
-    end
-
-    #display(W)
-
-    # Ws = Vector{HierarchicalMatrix{T}}(undef, s + 1)
-
-    # Ws[1] = Ms[1]
-    # display(typeof(Ms[1]))
-
-    # for i in 2:(s + 1)
-    #     display(typeof(Ws[i - 1]))
-    #     display(typeof(Ms[i]))
-    #     Ws[i] = hadd(Ws[i - 1], Ms[i])
-
-    #     println("Addition of W finished")
-    # end
-
-    # Hplt = plothmat(Ws[s + 1])
-    # display(Ws[s + 1])
-    # plothmat(HW[3])
-
-    # plothmat(Ws[s + 1])
-    R = HierarchicalMatrices.hierarchicalcholesky(W)
-    #println("W")
-    #display(W)
-    #display(R)
-
-    return W, R
-end
-
 function qsobolevchebyshev(T::Type, fgS::fgST, n::Int) where fgST <: SobolevInnerProduct
     μ = fgS.μ 
     S = fgS.S 
@@ -1653,8 +1567,8 @@ function densew(moments::SobolevMoments, s::Int, n::Int)
         for t in 0:i 
             u = i - t
             if Base.isassigned(moments.μ, t + 1, u + 1) && Base.isstored(moments.μ, t + 1, u + 1) 
-                println(t)
-                println(u)
+                #println(t)
+                #println(u)
                 WP = ChebyshevGramMatrix(moments.μ[t + 1, u + 1])
                 W = W + (DTTs[t])'*WP*DTTs[u]
             end
@@ -1769,18 +1683,18 @@ function checkerror(U::Matrix{T}, L::Matrix{T}, HW::HierarchicalMatrix{T}, HR::H
 
     R1 = cholesky(Symmetric(WD)) 
     println("R")
-    #display(R) 
+    display(R) 
     println("R1")
-    #display(R1)
-    #display(Matrix(R1))
+    display(R1)
+    display(Matrix(R1))
     println("W")
-    #display(W)
+    display(W)
     println("WD")
-    #display(WD)
+    display(WD)
     println("R abs error")
-    #display(R - R1.U)
-    println("W rel error (possibly wrong)")
-    #display((W - WD)./WD)
+    display(R - R1.U)
+    println("W rel error")
+    display((W - WD)./WD)
 
     err = R - R1.U 
 

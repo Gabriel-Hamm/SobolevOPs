@@ -187,185 +187,6 @@ end
 
 #import Base: size
 #inverse of a lower triangular SobolevHierarchicalMatrix
-function trilinv(S::SobolevHierarchicalMatrix{T, AT}) where {T, AT<:AbstractHierarchicalMatrix{T}}
-    #println("trilinv(SobolevHierarchicalMatrix)")
-    L = S.A 
-    s = S.s 
-    n = S.n
-
-    K = L.assigned 
-
-    @assert K[1, 1] == 3 
-    @assert K[1, 2] == 2 && Base.size(L.LowRankMatrixblocks[1, 2].Σ) == (1, 1)
-    @assert K[2, 1] == 3
-    @assert K[2, 2] == 1 
-
-    #display(K)
-    #println("(1, 1) block")
-    Linv11 = inv(L.Matrixblocks[1, 1])
-    #println("(2, 2) block")
-    Linv22 = trilinv(L.HierarchicalMatrixblocks[2, 2])
-    #display(typeof(Linv22))
-    #println("(2, 1) block")
-    Linv21 = -hmul(Linv22, L.Matrixblocks[2, 1])*Linv11
-    #display(typeof(Linv21))
-
-    Linv = HierarchicalMatrix(T, 2, 2)
-
-    Linv[Block(1), Block(1)] = Matrix(Linv11)
-    Linv[Block(1), Block(2)] = HierarchicalMatrices.LowRankMatrix(zeros(T,s,1), Diagonal(zeros(T,1)), zeros(T, n - s, 1)) 
-    Linv[Block(2), Block(1)] = Matrix(Linv21)
-    Linv[Block(2), Block(2)] = Linv22 
-
-    #println("Done inversion")
-
-    return SobolevHierarchicalMatrix(Linv, s, n)
-end
-
-function trilinv(L::HierarchicalMatrix{T}) where T 
-    #println("trilinv(HierarchicalMatrix)")
-    Linv = HierarchicalMatrix(T, 2, 2)
-    K = L.assigned
-    n = HierarchicalMatrices.size(L, 1)
-    k = n >> 1
-
-    #display(HierarchicalMatrices.size(L))
-
-    #@assert L.assigned[1, 1] == 1 
-    #@assert L.assigned[1, 2] == 2
-    #@assert L.assigned[2, 1] == 2
-    #@assert L.assigned[2, 2] == 1
-
-    if K[1, 1] == 1
-        L11 = L.HierarchicalMatrixblocks[1, 1]
-    elseif K[1, 1] == 2 
-        L11 = L.LowRankMatrixblocks[1, 1]
-    else
-        L11 = L.Matrixblocks[1, 1]
-    end  
-
-    # if K[1, 2] == 1
-    #     L12 = L.HierarchicalMatrixblocks[1, 2]
-    # elseif K[1, 2] == 2 
-    #     L12 = L.LowRankMatrixblocks[1, 2]
-    # else
-    #     L12 = L.Matrixblocks[1, 2]
-    # end  
-
-    if K[2, 1] == 1
-        L21 = L.HierarchicalMatrixblocks[2, 1]
-    elseif K[2, 1] == 2 
-        L21 = L.LowRankMatrixblocks[2, 1]
-    else
-        L21 = L.Matrixblocks[2, 1]
-    end  
-
-    if K[2, 2] == 1
-        L22 = L.HierarchicalMatrixblocks[2, 2]
-    elseif K[2, 2] == 2 
-        L22 = L.LowRankMatrixblocks[2, 2]
-    else
-        L22 = L.Matrixblocks[2, 2]
-    end  
-
-    Linv11 = trilinv(L11)
-    Linv22 = trilinv(L22)
-
-    #display(Base.size(L21))
-
-    #println("Blocks:")
-    #display(typeof(Linv11))
-    #display(typeof(Linv22))
-
-    Linv[Block(1), Block(1)] = Linv11
-    Linv[Block(1), Block(2)] = HierarchicalMatrices.LowRankMatrix(zeros(T,k,1), Diagonal(zeros(T,1)), zeros(T, k, 1)) 
-    #this line is slow - need to fix it
-    Linv[Block(2), Block(1)] = -hmul(hmul(Linv22, L21), Linv11)
-    #@time Linv[Block(2), Block(1)] = -Linv22*L21*Linv11
-    Linv[Block(2), Block(2)] = Linv22
-
-    #println("Recurse up")
-
-    return Linv
-end
-
-function trilinv(L::Matrix{T}) where T 
-    return inv(L)
-end
-
-dprr_blocks = Int[]
-
-function hierarchicaldiagonalplusrankr(S1::Matrix{T}) where T 
-    n = Base.size(S1, 1)
-    r = Base.size(S1, 2)
-    k = n >> 1
-
-    #display(n)
-    #display(r)
-
-    M = HierarchicalMatrix(T, 2, 2)
-
-    global dprr_blocks
-    push!(dprr_blocks, k)
-
-    Sp = parent(S1)
-    #M11 = Sp[1:k, 1:k]
-    #M12 = Sp[1:k, k+1:n]
-    #M21 = Sp[k+1:n, 1:k]
-    #M22 = Sp[k+1:n, k+1:n]
-
-    F = psvdfact(S1)
-
-    U = F[:U]
-    Σ = Diagonal(F[:S])
-    V = F[:V]
-    U1 = U[1:k, :]
-    U2 = U[(k + 1):n, :]
-
-    #display(typeof(Σ))
-
-    if k > STATICBLOCKSIZE(T)
-        M[Block(1), Block(1)] = hierarchicaldiagonalplusrankrstep(U1, Σ)
-        M[Block(1), Block(2)] = HierarchicalMatrices.LowRankMatrix(U1, Σ*Σ, U2)
-        M[Block(2), Block(1)] = HierarchicalMatrices.LowRankMatrix(U2, Σ*Σ, U1)
-        M[Block(2), Block(2)] = hierarchicaldiagonalplusrankrstep(U2, Σ)
-    end
-
-    return M
-end
-#is Σ a Vector{T}?
-function hierarchicaldiagonalplusrankrstep(U::Matrix{T}, Σ::Diagonal{T, Vector{T}}) where T 
-    println("Recurse down")
-    n = Base.size(U, 1)
-    r = Base.size(U, 2)
-    k = n >> 1
-
-    U1 = U[1:k, :]
-    U2 = U[(k + 1):n, :]
-
-    M = HierarchicalMatrix(T, 2, 2)
-
-    if k > STATICBLOCKSIZE(T)
-        M11 = hierarchicaldiagonalplusrankrstep(U1, Σ)
-        M12 = HierarchicalMatrices.LowRankMatrix(U1, Σ*Σ, U2)
-        M21 = HierarchicalMatrices.LowRankMatrix(U2, Σ*Σ, U1)
-        M22 = hierarchicaldiagonalplusrankrstep(U2, Σ)
-
-        M[Block(1), Block(1)] = M11 
-        M[Block(1), Block(2)] = M12 
-        M[Block(2), Block(1)] = M21 
-        M[Block(2), Block(2)] = M22
-    else 
-        M[Block(1), Block(1)] = Matrix(U1*Σ*Σ*U1' + I[1:k, 1:k])
-        M[Block(1), Block(2)] = Matrix(U1*Σ*Σ*U2')
-        M[Block(2), Block(1)] = Matrix(U2*Σ*Σ*U1')
-        M[Block(2), Block(2)] = Matrix(U2*Σ*Σ*U2' + I[(k + 1):n, (k + 1):n])
-    end
-
-    println("Recurse up")
-
-    return M
-end
 
 function hierarchicaladjoint(R::HierarchicalMatrix{T}) where T 
     B = HierarchicalMatrix(T, 2, 2)
@@ -743,9 +564,6 @@ function lowrankevaluate(fgS::fgST, n::Int, M::Vector{Vector{T}}) where {T, fgST
         #display(SS)
         
         expansions = Dn*expansions
-        #display(D)
-        #display(Dn)
-        #display(expansions)
         
     end
 
@@ -791,12 +609,8 @@ function fastlowrankevaluate(fgS::fgST, n::Int, M::Vector{Vector{T}}) where {T, 
             for j in 2:n-1 
                 U[j + 1, k + l - 1] = ((x - X[j, j])*U[j, k + l - 1] - X[j - 1, j]*U[j - 1, k + l - 1])/X[j + 1, j]
             end
-            #display(U[:, k + l - 1])
-            #display(expansions)
-            #now need to multiply by the differentiation matrix to get the proper evaluations
             v = (U[:, k + l - 1])'*expansions 
             U[:, k + l - 1] = v'
-            #display(U[:, k + l - 1])
         end
         
         k = k + length(M[i])
@@ -804,21 +618,15 @@ function fastlowrankevaluate(fgS::fgST, n::Int, M::Vector{Vector{T}}) where {T, 
         D = ApproxFun.Derivative(SS)
         Dn = D[1:n, 1:n]
         SS = rangespace(D)
-        #display(SS)
         
         expansions = Dn*expansions
-        #display(expansions)   
     end
 
     return U 
 end
 
-function sobolevlowrankupdate(fgS::fgST, R::RT, M::Vector{Vector{T}}) where {T, fgST<:SobolevInnerProduct, RT<:AbstractMatrix{T}} 
-    # if isa(R, UpperTriangular) 
-    #     R = R.data 
-    # end 
+function sobolevlowrankupdate(fgS::fgST, R::RT, λ::Vector{Vector{T}}, M::Vector{Vector{T}}) where {T, fgST<:SobolevInnerProduct, RT<:AbstractMatrix{T}} 
 
-    println("Filter")
 
     if isa(R.data, HierarchicalMatrix) || isa(R, SobolevHierarchicalMatrix) || isa(R, HierarchicalMatrix) || isa(R. data, SobolevHierarchicalMatrix)
         @assert HierarchicalMatrices.size(R, 1) == HierarchicalMatrices.size(R, 2)
@@ -829,35 +637,44 @@ function sobolevlowrankupdate(fgS::fgST, R::RT, M::Vector{Vector{T}}) where {T, 
     end
         
     if isa(R.data, BandedMatrix) || isa(R.data, HierarchicalMatrix)
-        #println("Structured")
         U = fastlowrankevaluate(fgS, n, M)
-        #U1 = lowrankevaluate(fgS, n, M)
-        #println("Evaluations:")
-        #display(U)
-        #display(U1)
-        #display((U - U1)./U)
     else 
-        #println("Dense")
         U = lowrankevaluate(fgS, n, M)
     end
+
+    k = 1
+
+    for i in 1:length(λ)
+        for j in 1:length(λ[i])
+            @assert λ[i][j] > 0
+            U[:, k] = sqrt(λ[i][j])*U[:, k]
+            k = k + 1  
+        end 
+    end 
 
     return sobolevlowrankupdate(R, U)
 end
 
-function sobolevlowrankupdate(fgS::fgST, R::RT, M::Vector{Vector{T}}) where {T, AT <: AbstractMatrix{T}, fgST <: SobolevInnerProduct, RT <: SobolevHierarchicalMatrix{T, AT}}
-    #println("SobolevHierarchicalMatrix")
+function sobolevlowrankupdate(fgS::fgST, R::RT, λ::Vector{Vector{T}}, M::Vector{Vector{T}}) where {T, AT <: AbstractMatrix{T}, fgST <: SobolevInnerProduct, RT <: SobolevHierarchicalMatrix{T, AT}}
     @time U = fastlowrankevaluate(fgS, R.n, M) 
-    #U1 = lowrankevaluate(fgS, R.n, M)
-    #println("Low-rank evaluation error:")
-    #display(norm(U - U1)/norm(U1))
-    println("Starting hierarchical low-rank update")
+
+    k = 1
+
+    for i in 1:length(λ)
+        for j in 1:length(λ[i])
+            @assert λ[i][j] > 0
+            U[:, k] = sqrt(λ[i][j])*U[:, k]
+            k = k + 1  
+        end 
+    end 
+  
     R1 = sobolevlowrankupdate(R, U) 
     return R1
 end
 
 #dense update works
 function sobolevlowrankupdate(R::Matrix{T}, U::Matrix{T}) where T 
-    println("Dense update")
+    #println("Dense update")
     #display(R) 
     #display(U)
     @assert Base.size(R, 1) == Base.size(R, 2)
@@ -903,77 +720,6 @@ function sobolevlowrankupdate(R::UpperTriangular{T, Matrix{T}}, U::Matrix{T}) wh
 
     return R1
 end
-#banded update works
-# function sobolevlowrankupdate(R::BandedMatrix{T}, U::Matrix{T}) where T
-#     println("Check")
-#     n = Base.size(R, 1)
-#     r = Base.size(U, 2) 
-
-#     (l, u) = bandwidths(R)
-
-#     #first, we need to get it into almost-banded form
-#     B = BandedMatrix{T}(zeros(n + r, n), (l + r, u))
-
-#     #B = BandedMatrices.similar(R, T, n + r, n, l + r, u)
-#     #display(R.data)
-
-#     B.data[(r + 1):(l + r + u + 1), :] = R.data 
-
-#     #now construct the low-rank part
-#     I1 = I[1:r, 1:r]
-#     V = zeros(T, n + r, r)
-#     V[1:r, 1:r] = I1
-
-#     #display(B)
-#     #display(U)
-
-#     U1 = SemiseparableMatrices.LowRankMatrix(V, U')
-#     display(U1)
-
-#     B[1:r, 1:r] = (U[1:r, 1:r])'
-
-#     display(U)
-#     display(B)
-
-#     for i in 1:r 
-#         B[i, r:u+i] = (U[r:u+i, i])'
-#     end
-
-#     display(B)
-
-#     M = AlmostBandedMatrix(B, U1)
-
-#     display(M)
-
-#     #Q, R1 = InfiniteLinearAlgebra.adaptiveqr(M)
-#     #SemiseparableMatrices.AlmostBandedLayout()
-#     #println(MemoryLayout(M))
-
-#     Q, R1 = SemiseparableMatrices.almostbanded_qr(M)
-
-#    # Q1 = Matrix(Q)
-#     #R2 = Matrix(R1)
-#     #M1 = Matrix(M)
-
-#     #display(Q1*R2 - M1)
-#     #display(InfiniteLinearAlgebra.AdaptiveQRData(MemoryLayout(M), M))
-
-#     #display(B)
-#     #display(U)
-#     #display(M)
-
-#     #display(B.data)
-
-#     #display(B)
-#     #display(R)
-
-#     # for i in 1:l 
-        
-#     # end
-#     display(R1)
-#     display(R1'*R1)
-#     return R1
-# end
 #need to fix this - phase shifts in the QR factorization are screwing everything up
 function sobolevlowrankupdate(R::BandedMatrix{T}, U::Matrix{T}) where T 
     n = Base.size(R, 1)
@@ -984,9 +730,6 @@ function sobolevlowrankupdate(R::BandedMatrix{T}, U::Matrix{T}) where T
     #first, we need to get it into almost-banded form
     B = BandedMatrix{T}(zeros(n + r, n), (l + r, u))
 
-    #B = BandedMatrices.similar(R, T, n + r, n, l + r, u)
-    #display(R.data)
-
     B.data[(r + 1):(l + r + u + 1), :] = R.data 
 
     #now construct the low-rank part
@@ -994,11 +737,7 @@ function sobolevlowrankupdate(R::BandedMatrix{T}, U::Matrix{T}) where T
     V = zeros(T, n + r, r)
     V[1:r, 1:r] = I1
 
-    #display(B)
-    #display(U)
-
     U1 = SemiseparableMatrices.LowRankMatrix(V, U)
-    #display(U1)
 
     B[1:r, 1:r] = U[1:r, 1:r]
 
@@ -1007,42 +746,12 @@ function sobolevlowrankupdate(R::BandedMatrix{T}, U::Matrix{T}) where T
     end
 
     M = AlmostBandedMatrix(B, U1)
-
-    #display(M)
-
-    #Q, R1 = InfiniteLinearAlgebra.adaptiveqr(M)
-    #SemiseparableMatrices.AlmostBandedLayout()
-    #println(MemoryLayout(M))
-
     Q, R1 = SemiseparableMatrices.almostbanded_qr(M)
 
-   # Q1 = Matrix(Q)
-    #R2 = Matrix(R1)
-    #M1 = Matrix(M)
-
-    #display(Q1*R2 - M1)
-    #display(InfiniteLinearAlgebra.AdaptiveQRData(MemoryLayout(M), M))
-
-    #display(B)
-    #display(U)
-    #display(M)
-
-    #display(B.data)
-
-    #display(B)
-    #display(R)
-
-    # for i in 1:l 
-        
-    # end
     return R1
 end
 
 function sobolevlowrankupdate(R::UpperTriangular{T, BT}, U::Matrix{T}) where {T, BT <: BandedMatrix{T}}
-    #println("Check2")
-    #println("Inputs:")
-    #display(R)
-    #display(U)
     @assert Base.size(R, 1) == Base.size(R, 2)
     @assert Base.size(U, 2) < Base.size(R, 2)
     n = Base.size(R, 1)
@@ -1051,11 +760,7 @@ function sobolevlowrankupdate(R::UpperTriangular{T, BT}, U::Matrix{T}) where {T,
     (l, u) = bandwidths(R)
 
     #first, we need to get it into almost-banded form
-    B = BandedMatrix{T}(zeros(n + r, n), (l + r, u))
-
-    #B = BandedMatrices.similar(R, T, n + r, n, l + r, u)
-    #display(R.data)
-    #display(R.data.data)
+    B = BandedMatrix{T}(Zeros(n + r, n), (l + r, u))
 
 
     B.data[(r + 1):(l + r + u + 1), :] = R.data.data 
@@ -1065,11 +770,7 @@ function sobolevlowrankupdate(R::UpperTriangular{T, BT}, U::Matrix{T}) where {T,
     V = zeros(T, n + r, r)
     V[1:r, 1:r] = I1
 
-    #display(B)
-    #display(U)
-
     U1 = SemiseparableMatrices.LowRankMatrix(V, U')
-    #display(U1)
 
     B[1:r, 1:r] = (U[1:r, 1:r])'
 
@@ -1079,40 +780,13 @@ function sobolevlowrankupdate(R::UpperTriangular{T, BT}, U::Matrix{T}) where {T,
 
     M = AlmostBandedMatrix(B, U1)
 
-    #display(M)
-
-    #Q, R1 = InfiniteLinearAlgebra.adaptiveqr(M)
-    #SemiseparableMatrices.AlmostBandedLayout()
-    #println(MemoryLayout(M))
     #need to fix the phase shifts happening in the QR factorization here
     #that is simple enough - just check every diagonal entry of R1 to see if it is negative
     Q, R1 = SemiseparableMatrices.almostbanded_qr(M)
 
-   # Q1 = Matrix(Q)
-    #R2 = Matrix(R1)
-    #M1 = Matrix(M)
-
-    #display(Q1*R2 - M1)
-    #display(InfiniteLinearAlgebra.AdaptiveQRData(MemoryLayout(M), M))
-
-    #display(B)
-    #display(U)
-    #display(M)
-
-    #display(B.data)
-
-    #display(B)
-    #display(R)
-
     B1 = R1.data.parent.bands
     U2 = R1.data.parent.fill
 
-    # display(B1)
-
-    # println("Data corresponding to row 2:")
-    # display(BandedMatrices.data_rowrange(B1, 2))
-    # display(B1.data[BandedMatrices.data_rowrange(B1, 2)])
-    # display(U2.args)
     #QR factorization is unique only up to a phase shift - this code corrects for that so that the R output is equal to the Cholesky factor R
     for i in 1:n
         if R1[i, i] < 0 
@@ -1132,99 +806,7 @@ function sobolevlowrankupdate(R::UpperTriangular{T, BT}, U::Matrix{T}) where {T,
     # display(R1.data.parent.fill)
     return R1
 end
-#need to implement a lot of HODLR matrix operations for this
-function sobolevlowrankupdate(R::HierarchicalMatrix{T}, U::Matrix{T}) where T 
-    n = Base.size(U, 2)
-    r = Base.size(U, 1)
-    #we want to work with a lower triangular L, as in Gill et al. [1974]
-    sanitize!(R)
-    #steps: 
-    #take R^{-⊤}
-    #println("Size:")
-    #display(HierarchicalMatrices.size(R))
-    Radj = hierarchicaladjoint(R)
-    #println("Size:")
-    #display(HierarchicalMatrices.size(Radj))
-    #take the product S = R^{-T}U (this has already been done in the code for HierarchicalSymmetricTpH.jl)
-    Linv = hierarchicaltriangularinverse(Radj)
-    display(norm(Linv - inv(Matrix(Radj))))
-    #println("Size:")
-    #display(HierarchicalMatrices.size(Linv))
-    #display(Base.size(U))
-    S = hmul(Linv, Matrix(U'))
-    S1 = Matrix(Linv)*Matrix(U')
-    display(norm(S - S1))
 
-    #display(S)
-
-    # R1 = exchange!(Radj)
-
-    # S = zeros(T, n, r)
-    # for j in 1:r
-    #     S[j, :] = solve(R1, exchange!(U[j, :]))
-    # end
-    #cast I + SS^⊤ as a HODLR matrix
-    #this works correctly
-    ISST = hierarchicaldiagonalplusrankr(S)
-    #display(ISST)
-    #display(ISST - I[1:n, 1:n] - Matrix(S)*Matrix(S'))
-    display(norm(ISST - I[1:n, 1:n] - Matrix(S)*Matrix(S')))
-    #take its hierarchical Cholesky factorization (this has already been done somewhere)
-    #this works correctly too
-    R2 = HierarchicalMatrices.hierarchicalcholesky(ISST)
-    #display(Matrix(R2')*Matrix(R2) - ISST)
-    display(norm(Matrix(R2')*Matrix(R2) - ISST))
-    sanitize!(R2)
-
-    #display(R2)
-
-    #display(R)
-
-    #display(R)
-    #display(R2)
-
-    #plothmat(R2)
-
-    #display(hmul(R, R2))
-
-    display(norm(hmul(R, R2) - Matrix(R)*Matrix(R2))/norm(Matrix(R)*Matrix(R2)))
-
-    #display(Matrix(R)*Matrix(R2))
-
-    display(hmul(R, R2) - Matrix(R)*Matrix(R2))
-
-    #heatmap(hmul(R, R2))
-
-    #plothmat(hmul(R, R2))
-
-    return hmul(R, R2)
-
-    #plothmat(R2)
-end
-
-function sobolevlowrankupdate(R1::Matrix{T}, R::HierarchicalMatrix{T}, U::Matrix{T}) where T 
-    @assert blocksize(R) == (2, 2)
-
-    U1 = U*(U'[:, 1:size(R1, 2)])
-end
-#
-function sobolevlowrankupdate(R::SobolevHierarchicalMatrix{T, AT}, U::Matrix{T}) where {T, AT<:AbstractHierarchicalMatrix{T}}
-    println("Hierarchical version")
-    n = Base.size(U, 2)
-    r = Base.size(U, 1)
-
-    sanitize!(R)
-    Radj = hierarchicaladjoint(R)
-    Linv = trilinv(Radj)
-    S = hmul(Linv, Matrix(U'))
-    ISST = hierarchicaldiagonalplusrankr(S)
-    R2 = sobolevhierarchicalcholesky(ISST)
-    sanitize!(R2)
-
-    return hmul(R, R2)
-end
-#this finally executes to completion, but is severely erroneous... why?
-#investigate this tomorrow
 function sobolevlowrankupdate(R::SobolevHierarchicalMatrix{T, AT}, U::Matrix{T}) where {T, AT<:AbstractHierarchicalMatrix{T}} 
     #println("Quasiseparable version")
     n = Base.size(U, 1)
@@ -1234,27 +816,10 @@ function sobolevlowrankupdate(R::SobolevHierarchicalMatrix{T, AT}, U::Matrix{T})
 
     sanitize!(R)
     L = hierarchicaladjoint(R)
-    #this third step is problematic: what is going on here?
-    #@time Linv = trilinv(Radj) 
-    #can replace this with solve()
-    #println("Triangular inverse error:")
-    #display(norm(Matrix(Linv) - inv(Matrix(R)'))/norm(inv(Matrix(R)')))
-    #display(Linv.n)
-    #display(Base.size(U))
-    #can replace this with solve() too
-    #@time S = hmul(Linv, U)
 
     for j in 1:r 
         S[:, j] = solve(L, U[:, j])
     end 
-
-    #println("S error:")
-    #display(norm(S - S1)/norm(S))
-
-    #println("First multiplication error:")
-    #display(norm(Matrix(S) - Matrix(Linv)*Matrix(U))/norm(Matrix(Linv)*Matrix(U)))
-
-    #println("Checkpoint")
 
     #need to cast I + SS^⊤ as a diagonal plus semiseparable matrix 
     #we must have U = V = S, so the diagonal entries of tril(UV^⊤) + triu(VU^⊤) are twice what they should be 
@@ -1273,21 +838,7 @@ function sobolevlowrankupdate(R::SobolevHierarchicalMatrix{T, AT}, U::Matrix{T})
 
     R3 = QuasiseparableMatrix(R2) 
 
-    #println("QuasiseparableMatrix cast error:")
-    #display(norm(Matrix(R2) - Matrix(R3))/norm(Matrix(R2)))
-    #final multiplication is correct
-    #println("qhmul")
-    #display(R)
-    #display(R3)
-    #println("Result:")
     M = qhmul(R3, R)
-
-    #println("Returning:")
-    #println("Final multiplication error:")
-    #display(norm(Matrix(M.A) - Matrix(R)*Matrix(R3))/norm(Matrix(R)*Matrix(R3)))
-    #display(Matrix(R)*Matrix(R3))
-
-    #println("Finished low-rank update")
 
     return M
 end
@@ -1302,36 +853,21 @@ function sobolevlowrankupdatetest(R::BandedMatrix{T}, U::Matrix{T}) where T
 end
 
 function sobolevlowrankupdatetest(R::SobolevHierarchicalMatrix{T, AT}, U::Matrix{T}) where {T, AT<:AbstractHierarchicalMatrix{T}} 
-    println("Quasiseparable version")
+    #println("Quasiseparable version")
     n = Base.size(U, 1)
     r = Base.size(U, 2) 
 
-    Rs = SobolevHierarchicalMatrix(R.A, R.s, R.n)
+    S = zeros(T, n, r)
 
     sanitize!(R)
+    L = hierarchicaladjoint(R)
 
-    println("Test 0:")
-    display(R.A - Rs.A)
-    println("Test 1:")
-    Radj = hierarchicaladjoint(R)
-    RadjM = Matrix(R.A)'
-    display(RadjM - Matrix(Radj.A))
-
-    println("Test 2:")
-    Linv = trilinv(Radj) 
-    LinvM = inv(RadjM)
-    display(LinvM - Matrix(Linv.A))
-    #display(Linv.n)
-    #display(Base.size(U))
-    println("Test 3:")
-    S = hmul(Linv, U)
-    #println(typeof(S))
-    SM = LinvM*U
-    display(SM - S)
+    for j in 1:r 
+        S[:, j] = solve(L, U[:, j])
+    end 
 
     #need to cast I + SS^⊤ as a diagonal plus semiseparable matrix 
     #we must have U = V = S, so the diagonal entries of tril(UV^⊤) + triu(VU^⊤) are twice what they should be 
-    println("Test 4:")
     d = zeros(T, n) 
 
     for i in 1:n 
@@ -1339,39 +875,11 @@ function sobolevlowrankupdatetest(R::SobolevHierarchicalMatrix{T, AT}, U::Matrix
     end 
 
     ISST = SpdDpss(Diagonal(d), S, S) 
-
-    display(Matrix(ISST) - I[1:n, 1:n] - S*S')
-
     R2 = lrcholesky(ISST) 
-
-    display(Matrix(ISST) - Matrix(R2)'*Matrix(R2))
-
-    println("Test 5:")
-
     R3 = QuasiseparableMatrix(R2) 
-
-    #display(Matrix(R3)) 
-    #display(Matrix(R2))
-    #display(R2.D)
-    #display(R3.D)
-    display(Matrix(R3) - Matrix(R2))
-
-    display("Final multiplication")
-    #only the last multiplication is incorrect
-    #display(qhmul(R, R3))
-    #display(Matrix(R.A)*Matrix(R3))
     M = qhmul(R3, R)
 
-    println("Test 6:")
-    display((Matrix(M.A) - Matrix(R3)*Matrix(R.A))./(Matrix(R3)*Matrix(R.A)))
-    println("Test 7:")
-
-    display(Matrix(M.A)'*Matrix(M.A) - Matrix(R.A)'*Matrix(R.A) - U*U')
-
-    display(Matrix(M.A) - cholesky(Symmetric(Matrix(R.A)'*Matrix(R.A) + U*U')).U)
-    display(norm(Matrix(M.A) - cholesky(Symmetric(Matrix(R.A)'*Matrix(R.A) + U*U')).U)/norm(cholesky(Symmetric(Matrix(R.A)'*Matrix(R.A) + U*U')).U))
-
-    return ((Matrix(M.A) - Matrix(R3)*Matrix(R.A))./(Matrix(R3)*Matrix(R.A)))
+    return M
 end
 
 function lrcholeskytest(DUVT::SpdDpss{T}) where T 
@@ -1406,8 +914,3 @@ function lrcholeskytest(T::Type, n::Int, r::Int)
 
     return lrcholeskytest(DUVT)
 end
-
-#R = brand(2000, 2000, 3, 3)
-#U = randn(Float64, 4, 2000)
-#@time Q, R1 = sobolevlowrankupdate(R, U)
-#display(R'*R + U'*U - R1'*R1)

@@ -29,9 +29,6 @@ struct QuasiseparableTriangular{T, GT<:AbstractMatrix{T}, HT<:AbstractMatrix{T}}
     function QuasiseparableTriangular{T, GT, HT}(G::GT, H::HT, r::Int, n::Int, hi::Bool) where {T, GT, HT}
         error = 0
 
-        #display(Base.size(G))
-        #display(Base.size(H))
-
         if Base.size(G, 1) != n || Base.size(G, 2) != r
             println(stderr, "ERROR: incorrect dimensions of G")
             error = 1
@@ -765,7 +762,6 @@ function qhmul(A::QuasiseparableMatrix{T, GT, HT, UT, VT}, B::SobolevHierarchica
 end
 
 function qhmul(A::QuasiseparableMatrix{T, GT, HT, UT, VT}, B::HierarchicalMatrix{T}) where {T, GT, HT, UT, VT} 
-    println("60")
     @assert HierarchicalMatrices.blocksize(B) == (2,2)
     @assert size(A) == HierarchicalMatrices.size(B)
     @assert size(A, 1) == size(A, 2)
@@ -788,31 +784,6 @@ function qhmul(A::QuasiseparableMatrix{T, GT, HT, UT, VT}, B::HierarchicalMatrix
         C21 = hadd(qh_block_mult(A,2,1,B,1,1), qh_block_mult(A,2,2,B,2,1))
         C22 = hadd(qh_block_mult(A,2,1,B,1,2), qh_block_mult(A,2,2,B,2,2))
     end 
-
-    #D111 = qh_block_mult(A,1,1,B,1,1)
-    #D112 = qh_block_mult(A,1,2,B,2,1)
-    #println("(1, 2) block")
-    #D121 = qh_block_mult(A,1,1,B,1,2)
-    #D122 = qh_block_mult(A,1,2,B,2,2)
-    #println("(2, 1) block")
-    #D211 = qh_block_mult(A,2,1,B,1,1)
-    #D212 = qh_block_mult(A,2,2,B,2,1)
-    #println("(2, 2) block")
-    #D221 = qh_block_mult(A,2,1,B,1,2)
-    #D222 = qh_block_mult(A,2,2,B,2,2)
-
-    #C11 = hadd(D111, D112)
-    # println("(1, 1) block")
-    # display(C11)
-    #C12 = hadd(D121, D122)
-    # println("(1, 2) block")
-    # display(C12)
-    #C21 = hadd(D211, D212)
-    # println("(2, 1) block")
-    # display(C21)
-    #C22 = hadd(D221, D222)
-    # println("(2, 2) block")
-    # display(C22)
 
     C[Block(1), Block(1)] = C11
     C[Block(1), Block(2)] = C12

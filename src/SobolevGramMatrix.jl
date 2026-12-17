@@ -81,7 +81,7 @@ function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int; classical=
             diag = false 
         end
 
-        if isclassical(fgS) 
+        if isclassical(fgS.S) 
             classical = true 
         else 
             classical = false 
@@ -101,19 +101,6 @@ function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int; classical=
     end
 
     return SobolevGramMatrix(T, fgS, n, Val(classical), Val(diag))
-
-    # println("Start")
-    # if isa(fgS.μ, Diagonal) 
-    #     println("Diagonal")
-    #     return SobolevGramMatrix(T, fgS, n, true)
-    # else 
-    #     @time w = gramsubmatrix(fgS, 0, N - 1, 0, totalorder(fgS)) 
-    #     #display(typeof(w))
-    #     #WD = gramsubmatrix(fgS, 0, n - 1, 0, n - 1)
-    #     X = Multiplication(Fun(x->x), fgS.S)[1:N, 1:N]
-    #     @time W = SobolevGramMatrix(w, X)
-    #     return W
-    # end
 end
 
 function SobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int; classical=false, diag=false, auto=true) where {T, ST <: Space}
@@ -191,11 +178,9 @@ function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, ::Val{fals
     N = 2*n - 1
     w = gramsubmatrix(fgS, 0, N - 1, 0, totalorder(fgS)) 
     #second time
-    @time W = SobolevGramMatrix(w, fgS.S, n, Val(false), Val(false))
+    W = SobolevGramMatrix(w, fgS.S, n, Val(false), Val(false))
 
     return W
-    #display(typeof(w))
-    #WD = gramsubmatrix(fgS, 0, n - 1, 0, n - 1)
     
 end
 
@@ -203,18 +188,21 @@ function SobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int, ::Val{false}, ::Va
     N = 2*n - 1
     X = Multiplication(Fun(x->x), S)[1:N, 1:N]
     #third time
-    @time W = SobolevGramMatrix(moments, X)
+    W = SobolevGramMatrix(moments, X)
 
     return W
 end
 
 function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, ::Val{false}, ::Val{true}) 
     #println("Case 2") 
-    return SobolevGramMatrix(moments, S, n, Val(false), Val(true))
+    N = 2*n - 1
+    moments = gramsubmatrix(fgS, 0, N - 1, 0, totalorder(fgS)) 
+
+    return SobolevGramMatrix(moments, fgS.S, n, Val(false), Val(true))
 end
 
 function SobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int, ::Val{false}, ::Val{true}) where {T, ST <: Space} 
-    @time W = SobolevGramMatrix(moments, S, n, Val(false), Val(false))
+    W = SobolevGramMatrix(moments, S, n, Val(false), Val(false))
     return W
 end
 
@@ -224,14 +212,14 @@ function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, ::Val{true
     moments = computemoments2(T, fgS, n) 
     S = fgS.S 
 
-    @time W = SobolevGramMatrix(moments, S, n, Val(true), Val(false))
+    W = SobolevGramMatrix(moments, S, n, Val(true), Val(false))
 
     return W
 end
 #this is the longest and most complicated of the recurrences
 #but we did write it out
 #but is this quite right? need to check this theoretically
-function SobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, ::Val{true}, ::Val{false}) where {T, ST <: Space}
+function SobolevGramMatrix(moments::mT, S::ST, n::Int, ::Val{true}, ::Val{false}) where {T, ST <: Space, mT <: AbstractMatrix{Vector{T}}}
     #the classical non-diagonal code goes here
     N = 2*n - 1
     #display(moments)
@@ -247,8 +235,14 @@ function SobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, ::Val{true
 
     for t in 0:s 
         Dt = ApproxFun.Derivative(S, t)
-        St = rangespace(Dt)
-        Dtn = Dt[1:N, 1:N]
+        if t == 0 
+            St = S 
+            Dtn = I[1:N, 1:N]
+        else 
+            St = rangespace(Dt)
+            Dtn = Dt[1:N, 1:N]
+        end
+        
 
         XP = Multiplication(Fun(x->x), St)[1:N, 1:N]
 
@@ -264,22 +258,17 @@ function SobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, ::Val{true
 
         for u in 0:s-t
             Du = ApproxFun.Derivative(S, u) 
-            Su = rangespace(Du)
-            Dun = Du[1:N, 1:N]
-
+            if u == 0 
+                Su = S 
+                Dun = I[1:N, 1:N]
+            else 
+                Su = rangespace(Du)
+                Dun = Du[1:N, 1:N]
+            end
+            
             XQ = Multiplication(Fun(x->x), Su)[1:N, 1:N] 
-            if Base.isassigned(moments, t + 1, u + 1) && Base.isstored(moments, t + 1, u + 1)
-                #display((t, u))
-                #println("Adding term!")
-                #display(moments[t + 1, u + 1])
-                # if t == u 
-                #     println("Testing diagonal terms:")
-                #     Wpq = SobolevGramMatrix(moments[t + 1, u + 1], XP)
-                #     Wpq2 = SobolevGramMatrix(moments[t + 1, u + 1], moments[u + 1, t + 1], XP, XQ)
-                #     #display(Wpq - Wpq2)
-                # end 
+            if Base.isassigned(moments, t + 1, u + 1) && Base.isstored(moments, t + 1, u + 1) 
                 Wpq = SobolevGramMatrix(moments[t + 1, u + 1][1:N], moments[u + 1, t + 1][1:N], XP, XQ)
-                #display(Wpq)
             end
             #the spaces P^{(i)} and D^iP^{(0)} are not the same 
             #these lines raise Wp from the former to the latter
@@ -317,7 +306,7 @@ function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, ::Val{true
     #println("Case 4")
     moments = computemoments2(T, fgS, n)
 
-    @time W = SobolevGramMatrix(moments, fgS.S, n, Val(true), Val(true))
+    W = SobolevGramMatrix(moments, fgS.S, n, Val(true), Val(true))
 
     return W
 end
@@ -387,31 +376,19 @@ function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::I
         end
     end
 
-    if classical 
-        println("Classical")
-    else 
-        println("Not classical")
-    end 
+    # if classical 
+    #     println("Classical")
+    # else 
+    #     println("Not classical")
+    # end 
 
-    if diag 
-        println("Diagonal")
-    else 
-        println("Not diagonal")
-    end
+    # if diag 
+    #     println("Diagonal")
+    # else 
+    #     println("Not diagonal")
+    # end
 
     return BandedSobolevGramMatrix(T, fgS, n, b, Val(classical), Val(diag))
-
-    # if isa(fgS.μ, Diagonal)
-    #     return BandedSobolevGramMatrix(T, fgS, n, b, true)
-    # else
-    #     w = bandedgramsubmatrix(fgS, 0, N - 1, 0, totalorder(fgS))
-    #     #WD = gramsubmatrix(fgS, 0, n - 1, 0, n - 1)
-
-    #     X = Multiplication(Fun(x->x), fgS.S)[1:N, 1:N]
-
-    #     W = BandedSobolevGramMatrix(w, X, b)
-    #     return W
-    # end
 end
 
 function BandedSobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, b::Int; classical=false, diag=false, auto=true) where {T, ST <: Space}
@@ -436,17 +413,17 @@ function BandedSobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, b::I
         end
     end
 
-    if classical 
-        println("Classical")
-    else 
-        println("Not classical")
-    end 
+    # if classical 
+    #     println("Classical")
+    # else 
+    #     println("Not classical")
+    # end 
 
-    if diag 
-        println("Diagonal")
-    else 
-        println("Not diagonal")
-    end
+    # if diag 
+    #     println("Diagonal")
+    # else 
+    #     println("Not diagonal")
+    # end
 
     return BandedSobolevGramMatrix(moments, S, n, b, Val(classical), Val(diag)) 
 end
@@ -471,61 +448,58 @@ function BandedSobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int, b::Int; clas
 
     #@assert !classical
 
-    if classical 
-        println("Classical")
-    else 
-        println("Not classical")
-    end 
+    # if classical 
+    #     println("Classical")
+    # else 
+    #     println("Not classical")
+    # end 
 
-    if diag 
-        println("Diagonal")
-    else 
-        println("Not diagonal")
-    end
+    # if diag 
+    #     println("Diagonal")
+    # else 
+    #     println("Not diagonal")
+    # end
 
     return BandedSobolevGramMatrix(moments, S, n, b, Val(classical), Val(diag)) 
 end
 
 function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::Int, ::Val{false}, ::Val{false}) 
-    println("Case 1")
     N = 2*n - 1
     w = bandedgramsubmatrix(fgS, 0, N - 1, 0, totalorder(fgS), b) 
 
-    return BandedSobolevGramMatrix(w, fgS.S, n, b, Val(false), Val(false))
-    #display(typeof(w))
-    #WD = gramsubmatrix(fgS, 0, n - 1, 0, n - 1)
-    
+    return BandedSobolevGramMatrix(w, fgS.S, n, b, Val(false), Val(false)) 
 end
 
 function BandedSobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int, b::Int, ::Val{false}, ::Val{false}) where {T, ST <: Space}
     N = 2*n - 1
     X = Multiplication(Fun(x->x), S)[1:N, 1:N]
-    @time W = BandedSobolevGramMatrix(moments, X, b)
+    W = BandedSobolevGramMatrix(moments, X, b)
 
     return W
 end
 
 function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::Int, ::Val{false}, ::Val{true}) 
-    println("Case 2") 
-    return BandedSobolevGramMatrix(T, fgS, n, b, Val(false), Val(false))
+    N = 2*n - 1 
+
+    moments = bandedgramsubmatrix(fgS, 0, N - 1, 0, totalorder(fgS), b) 
+    return BandedSobolevGramMatrix(moments, fgS.S, n, b, Val(false), Val(true))
 end
 
 function BandedSobolevGramMatrix(moments::Matrix{T}, S::ST, n::Int, b::Int, ::Val{false}, ::Val{true}) where {T, ST <: Space} 
-    return BandedSobolevGramMatrix(moments, S, n, Val(false), Val(false))
+    return BandedSobolevGramMatrix(moments, S, n, b, Val(false), Val(false))
 end
 
 function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::Int, ::Val{true}, ::Val{false}) 
-    println("Case 3")
     #probably need a banded version of computemoments2() for this
     moments = bandedcomputemoments2(T, fgS, n, b) 
     S = fgS.S 
 
-    @time W = BandedSobolevGramMatrix(moments, S, n, b, Val(true), Val(false))
+    W = BandedSobolevGramMatrix(moments, S, n, b, Val(true), Val(false))
 
     return W
 end
 #how do we make this banded?
-function BandedSobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, b::Int, ::Val{true}, ::Val{false}) where {T, ST <: Space}
+function BandedSobolevGramMatrix(moments::mT, S::ST, n::Int, b::Int, ::Val{true}, ::Val{false}) where {T, ST <: Space, mT <: AbstractMatrix{Vector{T}}}
     #the classical non-diagonal code goes here
     N = 2*n - 1
 
@@ -540,8 +514,14 @@ function BandedSobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, b::I
 
     for t in 0:s 
         Dt = ApproxFun.Derivative(S, t)
-        St = rangespace(Dt)
-        Dtn = Dt[1:N, 1:N]
+        if t == 0 
+            St = S
+            Dtn = I[1:N, 1:N]
+        else 
+            St = rangespace(Dt)
+            Dtn = Dt[1:N, 1:N]
+        end
+        
 
         XP = Multiplication(Fun(x->x), St)[1:N, 1:N]
 
@@ -556,15 +536,18 @@ function BandedSobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, b::I
         end
 
         for u in 0:s-t
-            @time Du = ApproxFun.Derivative(S, u) 
-            Su = rangespace(Du)
-            @time Dun = Du[1:N, 1:N]
-            #maybe this one too?
+            Du = ApproxFun.Derivative(S, u) 
+            if u == 0 
+                Su = S
+                Dun = I[1:N, 1:N]
+            else 
+                Su = rangespace(Dt)
+                Dun = Dt[1:N, 1:N]
+            end
+        
             XQ = Multiplication(Fun(x->x), Su)[1:N, 1:N] 
             if Base.isassigned(moments, t + 1, u + 1) && Base.isstored(moments, t + 1, u + 1)
-                @time Wpq = BandedSobolevGramMatrix(moments[t + 1, u + 1], moments[u + 1, t + 1], XP, XQ, b)
-                #println("Wpq:")
-                #display(Wpq)
+                Wpq = BandedSobolevGramMatrix(moments[t + 1, u + 1], moments[u + 1, t + 1], XP, XQ, b)
             end
             #the spaces P^{(i)} and D^iP^{(0)} are not the same 
             #these lines raise Wp from the former to the latter
@@ -581,8 +564,6 @@ function BandedSobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, b::I
 
 
             if Base.isassigned(moments, t + 1, u + 1) && Base.isstored(moments, t + 1, u + 1) 
-                #display(dp)
-                #display(dq)
                 for j in 1:n-t 
                     for k in max(1, j - b):min(j + b, n)
                         Wpq[j, k] = Wpq[j, k]*dp[t + j]
@@ -594,58 +575,12 @@ function BandedSobolevGramMatrix(moments::Matrix{Vector{T}}, S::ST, n::Int, b::I
                         Wpq[i, j] = Wpq[i, j]*dq[u + j]
                     end
                 end 
-                #println("Wpq check")
-                #display(Wpq)
-                #probably only this line needs to be changed
-                #but to what?
-                #it is O(n^2) right now
-                #if t > u, then from band(u - t) down, the bands are shorter
-                # display(W[band(1)])
-                # display(Wpq[band(1)])
-                # display(Wpq)
-                #surely there is a better way to do this
+               
                 for i in t+1:n 
                     for j in max(i - b, u + 1):min(i + b, n) 
                         W[i, j] = W[i, j] + Wpq[i - t, j - u]
                     end
                 end
-
-                # for i in max(t, u)+b+1:n 
-                #     W[i, rowrange(W, i)] = W[i, rowrange(W, i)] + Wpq[i - t, rowrange(W, i) .- u]
-                # end
-
-                # for i in t+1:max(t, u)+b 
-                #     for j in max(i - b, u + 1):min(i + b, n) 
-                #         W[i, j] = W[i, j] + Wpq[i - t, j - u]
-                #     end
-                # end
-
-                # if t > u 
-                #     for k in u-t+1:b 
-                #         W[band(k)][t+1:n-abs(k)] = W[band(k)][t+1:n-abs(k)] + Wpq[band(k - u + t)][1:n-t-abs(k)]
-                #     end
-
-                #     for k in -b:u-t 
-                #         W[band(k)][u+1:n-abs(k)] = W[band(k)][u+1:n-abs(k)] + Wpq[band(k - u + t)][1:n-u-abs(k)]
-                #     end
-                #     #if u > t, then from band(t - u) up, the bands are shorter
-                # elseif u > t 
-                #     for k in -b:t-u-1
-                #         W[band(k)][u+1:n-abs(k)] = W[band(k)][u+1:n-abs(k)] + Wpq[band(k - t + u)][1:n-u-abs(k)]
-                #     end
-
-                #     for k in t-u:b 
-                #         W[band(k)][t+1:n-abs(k)] = W[band(k)][t+1:n-abs(k)] + Wpq[band(k - t + u)][1:n-t-abs(k)]
-                #     end
-                # else 
-                #     for k in -b:b 
-                #         W[band(k)][t+1:n-abs(k)] = W[band(k)][t+1:n-abs(k)] + Wpq[band(k)][1:n-t-abs(k)]
-                #     end
-                # end
-                
-                #@time W[t+1:n, u+1:n] = W[t+1:n, u+1:n] + Wpq[1:n-t, 1:n-u]
-                #println("W check")
-                #display(W)
             end
         end 
     end
@@ -655,16 +590,15 @@ end
 
 
 function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::Int, ::Val{true}, ::Val{true}) 
-    println("Case 4")
     moments = bandedcomputemoments2(T, fgS, n, b)
 
-    @time W = BandedSobolevGramMatrix(moments, fgS.S, n, b, Val(true), Val(true))
+    W = BandedSobolevGramMatrix(moments, fgS.S, n, b, Val(true), Val(true))
 
     return W
 end
 #can use a matrix of moments here because the inner product is diagonal
 function BandedSobolevGramMatrix(moments::Diagonal{Vector{T}}, S::ST, n::Int, b::Int, ::Val{true}, ::Val{true}) where {T, ST <: Space}
-    @time W = BandedSobolevGramMatrix(moments, S, n, b, true)
+    W = BandedSobolevGramMatrix(moments, S, n, b, true)
     return W
 end
 #===============================================================#
@@ -752,7 +686,6 @@ function SobolevGramMatrix(wp::Vector{T}, wq::Vector{T}, XP::XPT, XQ::XQT) where
 end
 
 function SobolevGramMatrix(w::AbstractMatrix{T}, X::XT) where {T, XT <: AbstractMatrix{T}}
-    println("Dense start")
     N = Base.size(w, 1)
     n = (N+1)÷2
     s = Base.size(w, 2) - 1
@@ -917,7 +850,7 @@ function BandedSobolevGramMatrix(w::AbstractMatrix{T}, X::XT, b::Int) where {T, 
     W = Vector{BandedMatrix{T}}(undef, s+1)
     V = W[1] = BandedMatrix(Zeros(N, N), (b, b))
     #populate the (s + 1) given columns
-    display(w)
+    #display(w)
     for j in 1:s+1
         for i in max(j - b, 1):min(j + b, N)
             V[i, j] = w[i, j]
@@ -1024,17 +957,18 @@ function BandedSobolevGramMatrix(w::AbstractMatrix{T}, X::XT, b::Int) where {T, 
             V[j+b1-1, j] = (-U[j+b1-1, j-1] + X[j+b1-2, j+b1-1]*V[j+b1-2, j-1] + (X[j+b1-1, j+b1-1]-X[j-1, j-1])*V[j+b1-1, j-1])/X[j, j-1]
             V[j+b1, j] = (-U[j+b1, j-1] + X[j+b1-1, j+b1]*V[j+b1-1, j-1])/X[j, j-1]
             #display(V[:, j])
-        end  
+        end
+
         # if iseven(σ) # matrix is skew-symmetric
         #     for j in 2:N
-        #         for i in 1:n
+        #         for i in max(j-b1, 1):min(j+b1, n)
         #             V[i, j] = -V[j, i]
         #         end
         #         V[j, j] = zero(T)
         #     end
         # else # matrix is symmetric
         #     for j in 2:N
-        #         for i in 1:n
+        #         for i in max(j-b1, 1):min(j+b1, n)
         #             V[i, j] = V[j, i]
         #         end
         #     end
@@ -1044,6 +978,14 @@ function BandedSobolevGramMatrix(w::AbstractMatrix{T}, X::XT, b::Int) where {T, 
         #display(V)
         W[σ] = V
     end
+
+    #display(W[1][1:n, 1:n])
+    for i in 2:N
+        for j in max(i-b, 1):min(i, n)
+            W[1][j, i] = W[1][i, j]
+        end
+    end
+    #display(W[1][1:n, 1:n])
 
     return SobolevGramMatrix(Symmetric(W[1][1:n, 1:n], :L), eval(XT.name.name)(view(X, 1:n, 1:n)), s, b)
 end
@@ -1090,85 +1032,16 @@ function BandedSobolevGramMatrix(wp::Vector{T}, wq::Vector{T}, XP::XPT, XQ::XQT,
     
     return W[1:n, 1:n]
 end
-#stable recurrence for classical polynomials and diagonal inner products 
-#only implemented for Jacobi polynomials currently
-#need to work on this - this is almost fixed but there is something somehow wrong with either the vector d or the mass matrices Wp
-# function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, diag::Bool)
-#     μ = fgS.μ 
-#     S = fgS.S 
-#     display(S)
-#     SS = S 
-
-#     N = 2*n - 1
-
-#     @assert Base.size(μ, 1) == Base.size(μ, 2)
-#     @assert isa(μ, Diagonal) 
-
-#     s = totalorder(fgS)
-
-#     W = zeros(T, n, n)
-#     Wp = zeros(T, n, n) 
-#     w = zeros(T, N)
-
-#     X = Multiplication(Fun(x->x), S)[1:N, 1:N]
-
-#     #needs a bit of work - we need the ClassicalOrthogonalPolynomials derivative operator, if it is still available here
-#     d2 = ones(T, n) 
-
-#     for i in 0:div(s, 2) 
-#         Di = ApproxFun.Derivative(S, i)
-#         Si = rangespace(Di)
-#         @time Din = Di[1:N, 1:N]
-#         #display(Din)
-        
-#         q = j->Fun(Si, [zeros(j); 1.0])
-#         println("Check")
-#         @time w = threshold!([sum(q(j)*μ[i+1, i+1].μ) for j in 0:N-1], 100eps())
-
-#         XP = Multiplication(Fun(x->x), Si)[1:N, 1:N]
-            
-#         Wp = SobolevGramMatrix(w, XP)
-
-#         #display(Wp)
-
-#         d = zeros(T, n)
-#         #d2 = ones(T, n)
-
-#         for j in 1:i
-#             d[j] = 0 
-#         end 
-
-#         for j in i+1:n 
-#             d[j] = Din[j - i, j]
-#         end
-
-#         for j in 1:n-i 
-#             Wp[j, :] = Wp[j, :]*d[i + j]
-#         end
-
-#         for j in 1:n-i 
-#             Wp[:, j] = Wp[:, j]*d[i + j]
-#         end 
-
-#         @time W[i+1:n, i+1:n] = W[i+1:n, i+1:n] + Wp[1:n-i, 1:n-i]
-#         #@time Wn = view(Diagonal(d), i+1:n, i+1:n)*view(Wp, 1:n-i, 1:n-i)*view(Diagonal(d), i+1:n, i+1:n) 
-#         #display(Wn)
-#         #@time W[i+1:n, i+1:n] = view(W, i+1:n, i+1:n) + Wn
-#         #display(W)
-#     end
-
-#     return SobolevGramMatrix(Symmetric(W), X[1:n, 1:n], s)
-# end
 
 function SobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, diag::Bool)
     moments = computemoments2(T, fgS, n)
     S = fgS.S 
 
-    @time W = SobolevGramMatrix(moments, S, n, diag)
+    W = SobolevGramMatrix(moments, S, n, diag)
     
     return W
 end
-#this corresponds to the wrong case
+
 function SobolevGramMatrix(moments::Diagonal{Vector{T}}, S::ST, n::Int, diag::Bool) where {T, ST <: Space} 
     N = 2*n - 1
 
@@ -1185,8 +1058,16 @@ function SobolevGramMatrix(moments::Diagonal{Vector{T}}, S::ST, n::Int, diag::Bo
 
     for i in 0:div(s, 2) 
         Di = ApproxFun.Derivative(S, i)
-        Si = rangespace(Di)
-        Din = Di[1:N, 1:N]
+        if i == 0 
+            Si = S 
+        else
+            Si = rangespace(Di)
+        end
+        if i == 0 
+            Din = I[1:N, 1:N]
+        else 
+            Din = Di[1:N, 1:N]
+        end
 
         XP = Multiplication(Fun(x->x), Si)[1:N, 1:N] 
         Wp = SobolevGramMatrix(moments[i + 1, i + 1], XP)
@@ -1254,25 +1135,8 @@ function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::I
         #d2 = ones(T, n)
         d = Din[band(i)][1:n-i]
 
-        # for j in 1:i
-        #     d2[j] = 0 
-        # end 
-
-        # for j in i+1:n 
-        #     d2[j] = Din[j - i, j]
-        # end
-
-        # @test d ≈ d2
-        #println("Checking types")
-        #display(Wp.W)
-        #the rest works flawlessly but these two lines are too slow
         Wpp = BandedMatrix(Wp.W, (b, b))
         Wn = BandedMatrix(Diagonal(d), (0, 0))*Wpp*BandedMatrix(Diagonal(d), (0, 0))
-        #display(typeof(Wn))
-        #display(typeof(W))
-        # for k in -b:b 
-        #     W[band(k)][i+1:n-abs(k)] = W[band(k)][i+1:n-abs(k)] + Wn[band(k)]
-        # end
         #this addition has been fixed to be O(bn)
         #W2 = W 
         W.data[:, i+1:n] = W.data[:, i+1:n] + Wn.data
@@ -1321,7 +1185,7 @@ function BandedSobolevGramMatrix(moments::Diagonal{Vector{T}}, S::ST, n::Int, b:
 
         d = zeros(T, n - i)
         #d2 = ones(T, n)
-        @time d = Din[band(i)][1:n-i]
+        d = Din[band(i)][1:n-i]
 
         # for j in 1:i
         #     d2[j] = 0 
@@ -1373,149 +1237,6 @@ function BandedSobolevGramMatrix(moments::Diagonal{Vector{T}}, S::ST, n::Int, b:
 
     return SobolevGramMatrix(Symmetric(W), X[1:n, 1:n], s)
 end
-
-# function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::Int, diag::Bool)
-#     μ = fgS.μ 
-#     S = fgS.S 
-#     SS = S 
-
-#     N = 2*n - 1
-
-#     @assert Base.size(μ, 1) == Base.size(μ, 2)
-#     @assert isa(μ, Diagonal) 
-#     @assert isa(S, Jacobi)
-
-#     bS = maximum(b)
-
-#     s = 2*Base.size(μ, 1) - 2
-
-#     W = BandedMatrix(Zeros(n, n), (b, b))
-#     Wp = BandedMatrix(Zeros(n, n), (b, b)) 
-#     d = ones(T, n)
-
-#     X = Multiplication(Fun(x->x), S)[1:N, 1:N]
-
-#     p = j->Fun(S, [zeros(j); 1.0])
-
-#     for i in 0:div(s, 2)
-#         println(i)
-#         p = j->Fun(SS, [zeros(j); 1.0])
-#         XP = Multiplication(Fun(x->x), SS)[1:N, 1:N]
-#         w = threshold!([sum(p(j)*μ[i+1, i+1].μ) for j in 0:b], 100eps()) 
-#         #display(typeof(w))
-
-#         Wp = BandedSobolevGramMatrix(w, XP, b)
-#         #display(typeof(Wp))
-#         #println(i)
-#         #display(Wp)
-#         #println("Allocation check:")
-#         #display(typeof(view(Wp.W, 1:n-i, 1:n-i)))
-#         @time Wb = BandedMatrix(Wp.W, (b, b))
-#         display(Base.size(Wb))
-
-#         # for j in 1:n 
-#         #     for k in max(1, j - b[i + 1]):min(n, j + b[i + 1]) 
-#         #         Wb[j, k] = d[j]*Wb[j, k]*d[k]
-#         #     end
-#         # end
-#         @time Wn = Diagonal(view(d, i+1:n))*Wp.W[1:n-i, 1:n-i]*Diagonal(view(d, i+1:n)) 
-#         #display(typeof(Wn))
-#         #display(typeof(view(W, i+1:n, i+1:n)))
-#         #display(Wn)
-#         #Wn = view(Diagonal(d), i+1:n, i+1:n)*view(Wp, 1:n-i, 1:n-i)*view(Diagonal(d), i+1:n, i+1:n) 
-#         #display(Wn)
-#         #display(typeof(W))
-#         #display(typeof(Wb))
-#         @time W[i+1:n, i+1:n] = W[i+1:n, i+1:n] + Wn
-
-#         #W.data[1:b+1, i+b+1:n] = W.data[1:b+1, i+b+1:n] + Wb.data[1:b+1, 1:n-i]
-#         #display(W)
-
-#         for j in 1:i 
-#             d[j] = 0 
-#         end 
-#         for j in i+1:n 
-#             d[j] = ((j + SS.a + SS.b - i)/2)*d[j]
-#         end
-
-#         SS = Jacobi(SS.b + 1, SS.a + 1)
-#     end
-
-#     return SobolevGramMatrix(Symmetric(W), X[1:n, 1:n], s)
-# end
-
-# function BandedSobolevGramMatrix(T::Type, fgS::SobolevInnerProduct, n::Int, b::Vector{Int}, diag::Bool)
-#     μ = fgS.μ 
-#     S = fgS.S 
-#     SS = S 
-
-#     N = 2*n - 1
-
-#     @assert Base.size(μ, 1) == Base.size(μ, 2)
-#     @assert isa(μ, Diagonal) 
-#     @assert isa(S, Jacobi)
-
-#     bS = maximum(b)
-
-#     s = 2*Base.size(μ, 1) - 2
-
-#     W = BandedMatrix(Zeros(n, n), (bS, bS))
-#     Wp = BandedMatrix(Zeros(n, n), (b[1], b[1])) 
-#     d = ones(T, n)
-
-#     @time X = Multiplication(Fun(x->x), S)[1:N, 1:N]
-
-#     p = j->Fun(S, [zeros(j); 1.0])
-
-#     for i in 0:div(s, 2)
-#         println(i)
-#         p = j->Fun(SS, [zeros(j); 1.0])
-#         @time XP = Multiplication(Fun(x->x), SS)[1:N, 1:N]
-#         w = threshold!([sum(p(j)*μ[i+1, i+1]) for j in 0:b[i + 1]], 100eps()) 
-#         #display(typeof(w))
-
-#         Wp = BandedSobolevGramMatrix(w, XP, b[i + 1])
-#         #display(typeof(Wp))
-#         #println(i)
-#         #display(Wp)
-#         #println("Allocation check:")
-#         #display(typeof(view(Wp.W, 1:n-i, 1:n-i)))
-#         @time Wb = BandedMatrix(Wp.W, (b[i + 1], b[i + 1]))
-#         display(Base.size(Wb))
-#         display(Wb)
-
-#         # for j in 1:n 
-#         #     for k in max(1, j - b[i + 1]):min(n, j + b[i + 1]) 
-#         #         Wb[j, k] = d[j]*Wb[j, k]*d[k]
-#         #     end
-#         # end
-#         @time Wn = Diagonal(view(d, i+1:n))*Wp.W[1:n-i, 1:n-i]*Diagonal(view(d, i+1:n)) 
-#         #display(typeof(Wn))
-#         #display(typeof(view(W, i+1:n, i+1:n)))
-#         #display(Wn)
-#         #Wn = view(Diagonal(d), i+1:n, i+1:n)*view(Wp, 1:n-i, 1:n-i)*view(Diagonal(d), i+1:n, i+1:n) 
-#         #display(Wn)
-#         #display(typeof(W))
-#         #display(typeof(Wb))
-#         @time W[i+1:n, i+1:n] = W[i+1:n, i+1:n] + Wn
-
-#         #W.data[1:b+1, i+b+1:n] = W.data[1:b+1, i+b+1:n] + Wb.data[1:b+1, 1:n-i]
-#         #display(W)
-
-#         for j in 1:i 
-#             d[j] = 0 
-#         end 
-#         for j in i+1:n 
-#             d[j] = ((j + SS.a + SS.b - i)/2)*d[j]
-#         end
-
-#         SS = Jacobi(SS.b + 1, SS.a + 1)
-#     end
-
-#     return SobolevGramMatrix(Symmetric(W), X[1:n, 1:n], s)
-# end
-
-
 #sum(binomial(s+1, i)*(X^(s+1-i))'*W*(-X)^i for i in 0:s+1) ≈ G*[zeros(s+1, s+1) I; -I zeros(s+1, s+1)]*G'
 #This returns G, respecting the skew-symmetry of the right-hand side.
 
@@ -1855,7 +1576,7 @@ function main(n::Int)
     X = Multiplication(Fun(x->x), S)[1:N, 1:N]
     #WD = [sum(p(j)*w0*p(k)) + sum(p(j)'*w1*p(k)') + sum(p(j)''*w2*p(k)'') for j in 0:n-1, k in 0:n-1]
 
-    display(w)
+    #display(w)
 
     #heatmap(log10.(abs.(w)))
 
@@ -1948,7 +1669,7 @@ function checksobolevgram(n::Int)
     w = [sum(ApproxFun.legendre(j)*w0*ApproxFun.legendre(k) + ApproxFun.legendre(j)'*w1*ApproxFun.legendre(k)' + ApproxFun.legendre(j)''*w2*ApproxFun.legendre(k)'') for j in 0:N-1, k in 0:4]
     #X = Multiplication(Fun(x->x), S)[1:N, 1:N]
 
-    @time W = SobolevGramMatrix(w, S, n; classical=false, diag=false, auto=false)
+    W = SobolevGramMatrix(w, S, n; classical=false, diag=false, auto=false)
 
     #HW, HR = hsobolevchebyshev(Float64, fgS, n)
 
@@ -2014,16 +1735,16 @@ function checksobolevgramfast2(n::Int)
     w1 = fgS.μ[2, 2]
     w2 = fgS.μ[3, 3]
 
-    @time w = [sum(p(j)*w0*p(k) + p(j)'*w1*p(k)' + p(j)''*w2*p(k)'') for j in 0:N-1, k in 0:4]
+    w = [sum(p(j)*w0*p(k) + p(j)'*w1*p(k)' + p(j)''*w2*p(k)'') for j in 0:N-1, k in 0:4]
     X = Multiplication(Fun(x->x), S)[1:N, 1:N]
 
-    @time W = SobolevGramMatrix(w, X)
+    W = SobolevGramMatrix(w, X)
 
     #W0 = [sum(p(j)*w0*p(k)) for j in 0:n-1, k in 0:n-1]
     #W1 = [sum(p(j)'*w1*p(k)') for j in 0:n-1, k in 0:n-1]
     #W2 = [sum(p(j)''*w2*p(k)'') for j in 0:n-1, k in 0:n-1]
 
-    @time WD = [sum(p(j)*w0*q + p(j)'*w1*q' + p(j)''*w2*q'') for j in 0:n-1]
+    WD = [sum(p(j)*w0*q + p(j)'*w1*q' + p(j)''*w2*q'') for j in 0:n-1]
 
     # display(W0)
     # display(W1)
@@ -2130,7 +1851,7 @@ function bandedheatmap2(n::Int)
     #μ[2, 3] = Fun(x->(1 - x^2)^2, S)  
     μ[3] = Fun(x->100*(1 - x^2)^2*(1 - x)^0.456*(1 + x)^0.123, S) 
 
-    println("Ready")
+    #println("Ready")
 
     fgS = DiagonalSobolevInnerProduct(μ, S)
 
@@ -2220,9 +1941,9 @@ function bandedw(n::Int)
     μ[2] = Fun(x->(3 - x^5 + 2x^6)*(1 - x^2), S)
     μ[3] = Fun(x->(1 + x^2 + 2x^4 + x^5)*(1 - x^2)^2, S)
 
-    display(μ[1])
-    display(μ[2]) 
-    display(μ[3])
+    #display(μ[1])
+    #display(μ[2]) 
+    #display(μ[3])
 
     w0 = μ[1]
     w1 = μ[2] 
@@ -2248,36 +1969,37 @@ function bandedw(n::Int)
 end
 
 function sobolevtransform(T::Type, fgS::fgST, n::Int; classical=false, diag=false, auto=true) where fgST <: SobolevInnerProduct 
-    println("Constructing the Gram matrix:")
-    @time W = SobolevGramMatrix(T, fgS, n; classical, diag, auto)
-    println("Cholesky")
-    @time R = cholesky(Symmetric(W.W)).U 
+    W = SobolevGramMatrix(T, fgS, n; classical, diag, auto)
+    R = cholesky(Symmetric(W.W)).U 
 
     return R
 end
 
 function sobolevtransform(moments::Matrix{Vector{T}}, S::ST, n::Int; classical=false, diag=false, auto=true) where {T, ST <: Space}
-    @time W = SobolevGramMatrix(moments, S, n; classical, diag, auto)
-    @time R = cholesky(Symmetric(W.W)).U 
+    W = SobolevGramMatrix(moments, S, n; classical, diag, auto)
+    R = cholesky(Symmetric(W.W)).U 
 
     return R
 end
 
 function sobolevtransform(moments::Matrix{T}, S::ST, n::Int; classical=false, diag=false, auto=true) where {T, ST <: Space} 
-    @time W = SobolevGramMatrix(moments, S, n; classical, diag, auto)
-    @time R = cholesky(Symmetric(W.W)).U 
+    W = SobolevGramMatrix(moments, S, n; classical, diag, auto)
+    R = cholesky(Symmetric(W.W)).U 
 
     return R
 end
 
 function bandedsobolevtransform(T::Type, fgS::fgST, n::Int, b::Int; classical=false, diag=false, auto=true) where fgST <: SobolevInnerProduct 
-    println("start")
-    @time W = BandedSobolevGramMatrix(T, fgS, n, b; classical, diag, auto)
+    W = BandedSobolevGramMatrix(T, fgS, n, b; classical, diag, auto)
     #display(W.W)
+    #display(Symmetric(W.W))
     #display(eigen(W.W))
     #display(eigen(Symmetric(W.W)))
     #display(eigen(W))
-    R = cholesky(Symmetric(W.W)).U
+    #display(cholesky(Symmetric(W.W)))
+    #display(parent(W.W))
+    R = cholesky(Symmetric(parent(W.W))).U
+    #display(R)
 
     (l, u) = bandwidths(R)
 
@@ -2340,7 +2062,7 @@ function δ(j::Int, k::Int)
 end
 
 function gautschi(T::Type, fgS::fgST, n::Int) where fgST <: SobolevInnerProduct 
-    @time moments = computemoments(T, fgS, n + 1)  
+    moments = computemoments(T, fgS, n + 1)  
     s = totalorder(fgS)
 
     ν = zeros(T, 2*n, s + 1)
@@ -2376,7 +2098,7 @@ function gautschi(T::Type, fgS::fgST, n::Int) where fgST <: SobolevInnerProduct
         b[i + 1] = i^2/(4i^2 - 1) 
     end
 
-    @time β = modifiedchebyshevalgorithm(ν, a, b, div(s, 2), n)
+    β = modifiedchebyshevalgorithm(ν, a, b, div(s, 2), n)
     return β
 end
 #for Legendre polynomials only
